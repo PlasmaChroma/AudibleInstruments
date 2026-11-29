@@ -853,7 +853,8 @@ struct Marbles : Module {
 
 		t_generator.set_model((marbles::TGeneratorModel) t_mode);
 		t_generator.set_range((marbles::TGeneratorRange) t_range);
-		float t_rate = 60.f * (params[T_RATE_PARAM].getValue() + inputs[T_RATE_INPUT].getVoltage() / 5.f);
+		// Hardware range (cv_reader.cc); beyond it SemitonesToRatio reads past its table.
+		float t_rate = clamp(60.f * (params[T_RATE_PARAM].getValue() + inputs[T_RATE_INPUT].getVoltage() / 5.f), -120.f, 120.f);
 		t_generator.set_rate(t_rate);
 		float t_bias = clamp(params[T_BIAS_PARAM].getValue() + inputs[T_BIAS_INPUT].getVoltage() / 5.f, 0.f, 1.f);
 		t_generator.set_bias(t_bias);
