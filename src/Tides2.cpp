@@ -203,7 +203,8 @@ struct Tides2 : Module {
 			tides2::Range range_mode = (range < 2) ? tides2::RANGE_CONTROL : tides2::RANGE_AUDIO;
 			float note = clamp(params[FREQUENCY_PARAM].getValue() + 12.f * inputs[V_OCT_INPUT].getVoltage(), -96.f, 96.f);
 			float fm = clamp(params[FREQUENCY_CV_PARAM].getValue() * inputs[FREQUENCY_INPUT].getVoltage() * 12.f, -96.f, 96.f);
-			float transposition = note + fm;
+			// SemitonesToRatio covers -128 to +128 semitones; note and fm are each clamped to +-96.
+			float transposition = clamp(note + fm, -128.f, 128.f);
 
 			float ramp[tides2::kBlockSize];
 			float frequency;
