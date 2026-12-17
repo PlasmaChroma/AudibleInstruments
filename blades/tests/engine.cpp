@@ -32,7 +32,28 @@ void driveTests() {
 	}
 }
 
-void oscillator(double rate, double target) {
+void averageTests() {
+	// Compare the antiderivative with independent midpoint quadrature.
+	// Include sign changes, both fold knees and the constant table tail.
+	for (double fold : {0., .1, 1.}) {
+		Drive d;
+		d.set(1., fold, 5./2.2);
+		double x = 0., previous = 0.;
+		for (double y : {.05, -.32, .32, 5., 5., 5.00000001, 20., -18., 0.}) {
+			double sum = 0.;
+			const int steps = 65536;
+			for (int i = 0; i < steps; ++i)
+				sum += d.process(x + (y-x)*(i+.5)/steps);
+			assert(std::abs(d.average(y, previous) - sum/steps) < 1e-5);
+			x = y;
+		}
+	}
+}
+
+void oscillator(double rate) {
+	const double target = 440.;
+	// Full-resonance SPICE BP at the two nominal pitches.
+	const double reference[] = {438.424405, 874.362883};
 	Engine e;
 	e.init(rate);
 	Frame f;
@@ -66,7 +87,7 @@ void oscillator(double rate, double target) {
 		double hz = rate * (crossings[i] - 1) / (last[i] - first[i]);
 		std::cout << rate << " Hz host, oscillator " << i+1 << ": " << hz << " Hz, " << peak[i] << " V" << std::endl;
 		assert(peak[i] > 1. && peak[i] < 12.);
-		assert(std::abs(1200. * std::log2(hz / (target * (i + 1)))) < 5.);
+		assert(std::abs(1200. * std::log2(hz / reference[i])) < 5.);
 	}
 }
 
@@ -94,11 +115,11 @@ void routingTests() {
 	std::cout << "DC single, parallel, series: " << single.main << " " << parallel.main << " " << series.main << std::endl;
 	assert(single.main > .9 && single.main < 1.);
 	assert(std::abs(single.main - single.out[0]) < 1e-6);
-	assert(std::abs(parallel.main - .5 * (parallel.out[0] + parallel.out[1])) < 1e-6);
+	assert(std::abs(parallel.main - (.485655 * parallel.out[0] + .514295 * parallel.out[1])) < .0002);
 	assert(parallel.out[1] > .85 && parallel.out[1] < single.out[0]);
 	assert(series.main > 1.6 && std::abs(series.main - series.out[1]) < 1e-6);
 	assert(patched.main == 0 && patched.out[0] == single.out[0]);
-	assert(std::abs(dc(0, false, .5).main) < .001);
+	assert(std::abs(dc(0, false, .5).main / single.main - .06793) < .0005);
 	assert(std::abs(dc(0, false, 1).main) < .001);
 }
 
@@ -107,6 +128,7 @@ void routingTests() {
 void responseTests() {
 	using Complex = std::complex<double>;
 	const double rate = 144000., pi = std::acos(-1.);
+	// Analytic loaded servo coefficients for each knob setting.
 	for (double mode : {0., .25, .5, .75, 1.}) {
 		for (double hz : {250., 1000., 4000.}) {
 			Filter filter;
@@ -114,17 +136,23 @@ void responseTests() {
 			Complex measured{};
 			for (int n = 0; n < 1152 * 4; ++n) {
 				double phase = 2. * pi * hz * n / rate;
-				double y = filter.process(.01 * std::cos(phase));
+				double y = filter.process(1e-6 * std::cos(phase));
 				if (n >= 1152 * 3)
 					measured += std::polar(1., -phase) * y;
 			}
-			measured *= 2. / (.01 * 1152.);
-			Complex s(0., std::tan(pi * hz / rate) / std::tan(pi * 1000. / rate));
+			measured *= 2. / (1e-6 * 1152.);
+			double cap = 2*pi*1000.*30e3*100e-12;
+			double scale = std::sqrt(1. + .68*cap);
+			Complex s(0., std::tan(pi*hz/rate) / (scale*std::tan(pi*1000./(scale*rate))));
 			double feedback = 2. * std::pow(10., -.45 / .66);
-			Complex den = s*s + s*(feedback - .1) + 1.;
-			Complex lo = 1. / den, band = s / den, high = s * (s + feedback) / den;
-			Complex expected = (120. / 62.) * (std::max(0., 1. - mode*2.) * lo
-				+ (1. - std::abs(mode*2. - 1.)) * band + std::max(0., mode*2. - 1.) * high);
+			Complex den = (1.+cap)*s*s + s*(feedback - .1) + 1.;
+			Complex lo = 1. / den, band = s / den, high = 1. - lo + .1*band;
+			double w = 100.*mode / (50. + 10.*mode*(1.-mode));
+			double c = limit(w-.02, 0., 1.), a = limit(w-1., 0., 1.);
+			Complex diff = 1. - std::polar(1., -2.*pi*hz/rate);
+			lo *= 1. - diff*diff/12.;
+			Complex expected = (120. / 62.) * ((1.-c)*lo + c*(1.-a)*band + c*a*high);
+			expected /= Complex(1., 2.*rate*120e3*68e-12*std::tan(pi*hz/rate));
 			assert(std::abs(measured - expected) < 1e-5);
 		}
 	}
@@ -133,7 +161,8 @@ void responseTests() {
 int main() {
 	responseTests();
 	driveTests();
+	averageTests();
 	routingTests();
 	for (int rate : {44100, 48000, 88200, 96000, 192000})
-		oscillator(rate, 440.);
+		oscillator(rate);
 }

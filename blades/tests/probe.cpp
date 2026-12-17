@@ -28,7 +28,15 @@ int main(int argc, char** argv) {
 		frame.patched = sample[13] != 0;
 		frame.shift = sample[14] != 0;
 		const auto& ch = frame.ch[0];
-		if (factor == 0) {
+		if (factor == -2) {
+			blades::Morph m(ch.mode, sample[6]);
+			blades::Routing r(frame.routing, sample[6]);
+			double weights[] = {-m.low * 120/62, m.band * 120/62, -m.high * 120/62,
+				(1-r.series)*30/31, r.series*30/31, 0., 0., 1-r.mix, r.mix,
+				blades::resonancePort(ch.resonance, sample[6])};
+			std::fwrite(weights, sizeof(double), 10, stdout);
+		}
+		else if (factor == 0) {
 			auto out = engine.process(frame);
 			double ports[] = {out.out[0], out.out[1], out.main};
 			std::fwrite(ports, sizeof(double), 3, stdout);
@@ -43,9 +51,9 @@ int main(int argc, char** argv) {
 			filter.set(sample[1], ch.resonance, ch.mode, rate * factor);
 			double values[3];
 			for (int j = 0; j < factor; ++j) {
-				double beforeBP = filter.zBP, beforeLP = filter.zLP;
+				double beforeLP = filter.zLP;
 				values[0] = filter.process(ch.audio);
-				values[1] = (filter.zBP + beforeBP) / 2;
+				values[1] = filter.bp;
 				values[2] = (filter.zLP + beforeLP) / 2;
 			}
 			std::fwrite(values, sizeof(double), 3, stdout);

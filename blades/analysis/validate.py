@@ -31,7 +31,7 @@ def signal(n):
 
 def render(path, frame, rate, factor=0):
     raw = subprocess.check_output([path / 'probe', str(rate), str(factor)], input=frame.tobytes())
-    y = np.frombuffer(raw, dtype=np.float64).reshape(len(frame), 1 if factor == -1 else 3)
+    y = np.frombuffer(raw, dtype=np.float64).reshape(len(frame), {-1: 1, -2: 10}.get(factor, 3))
     if not np.isfinite(y).all() or np.max(abs(y)) > 30:
         raise ValueError('Unbounded DSP output')
     return y.T
@@ -61,7 +61,7 @@ def periods(t, y, reconstruct=False):
 
 
 def oscillators(path):
-    for hz in (100, 1000, 10000, 18000):
+    for hz in (100, 440, 880, 1000, 5500, 10000, 14000, 18000):
         samples = []
         for resolution in (96, 192):
             dt = 1 / (resolution * hz)
@@ -155,10 +155,9 @@ Rload normal 0 30k'''
             _, mode, _, normal, _, main, _ = spice(path, deck,
                 'ac lin 3 1 3\nwrdata measure.dat v(tap) v(normal) v(main)')
             weights = [y[0] for y in (mode, normal, main)]
-            mix = (max(0, 1-2*knob), 1-abs(2*knob-1), max(0, 2*knob-1))
-            s = max(0, 2*knob-1)
-            expected = [mix[index] * (-1, 1, -1)[index] * 120/62,
-                        (1-s, s, 0)[index]*30/31, (0, 1-knob, knob)[index]]
+            f = signal(1)
+            f[:, 3] = f[:, 12] = knob
+            expected = render(path, f, 48000, -2)[:9].reshape(3, 3)[:, index]
             for j, port in enumerate(('morph', 'normal', 'main')):
                 source = name if j == 0 else ('raw', 'out1', 'out2')[index]
                 if j == 2 and index == 0 or j == 1 and index == 2:
@@ -205,26 +204,26 @@ def patches(path, select=None):
         for mode in (0., .5, 1.):
             deck = patch(mode, route, patched, 'dc 0 ac 1')
             freq, re, im = spice(path, deck, 'ac lin 40 250 10000\nwrdata measure.dat v(main)')
-            rate = 48000
-            audio = np.zeros(rate // 10)
-            audio[0] = .001
-            y = render(path, patch_frame(audio, mode, route, patched, audio), rate)[2]
-            response = np.fft.rfft(y)[np.rint(freq/10).astype(int)] / audio[0]
-            # Include the oversampling filters' delay in the external phase comparison.
-            j = 3  # 1 kHz
-            z = re + 1j*im
-            label = f'{name}/m{mode}/1000Hz'
-            if abs(z[j]) > .01:
-                record('patch_phase', label, 'degrees', np.angle(z[j], deg=True),
-                       np.angle(response[j], deg=True), np.angle(response[j]/z[j], deg=True))
-                def delay_ms(data):
-                    return -1000*np.angle(data[j+1]/data[j-1])/(2*np.pi*500)
-                a, b = delay_ms(z), delay_ms(response)
-                record('patch_delay', label, 'ms', a, b, b-a)
-            for hz, z, actual in zip(freq, re + 1j*im, response):
-                if hz in (250, 1000, 2000, 4000, 8000) and abs(z) > .01:
-                    record('patch_gain', f'{name}/m{mode}/{hz:g}Hz', 'dB',
-                           abs(z), abs(actual), db(actual/z), .25)
+            for rate in RATES:
+                audio = np.zeros(rate // 10)
+                audio[0] = .001
+                y = render(path, patch_frame(audio, mode, route, patched, audio), rate)[2]
+                response = np.fft.rfft(y)[np.rint(freq/10).astype(int)] / audio[0]
+                # Include the oversampling filters' delay in the external phase comparison.
+                j = 3  # 1 kHz
+                z = re + 1j*im
+                label = f'{name}/m{mode}/1000Hz@{rate}'
+                if abs(z[j]) > .01:
+                    record('patch_phase', label, 'degrees', np.angle(z[j], deg=True),
+                           np.angle(response[j], deg=True), np.angle(response[j]/z[j], deg=True))
+                    def delay_ms(data):
+                        return -1000*np.angle(data[j+1]/data[j-1])/(2*np.pi*500)
+                    a, b = delay_ms(z), delay_ms(response)
+                    record('patch_delay', label, 'ms', a, b, b-a)
+                for hz, z, actual in zip(freq, re + 1j*im, response):
+                    if hz in (250, 750, 1000, 2000, 3000, 4000, 6000, 8000, 10000) and abs(z) > .01:
+                        record('patch_gain', f'{name}/m{mode}/{hz:g}Hz@{rate}', 'dB',
+                               abs(z), abs(actual), db(actual/z), .25)
         if patched:
             continue
         def stats(y):
@@ -306,7 +305,7 @@ def ac_core(path):
         response = np.fft.rfft(band)/.001
         freq = np.fft.rfftfreq(len(band), 1/rate)
         # Evaluate the exact sampled impulse at finer bins around resonance.
-        fine = np.linspace(hz*.99, hz*1.01, 51)
+        fine = np.linspace(hz*.79, hz*1.01, 221)
         def bp_at(frequencies):
             root = np.exp(-2j*np.pi*frequencies/rate)
             return np.polynomial.polynomial.polyval(root, band)/.001
@@ -340,7 +339,9 @@ Xreso neg input rc resonance knob={k}'''
         record('knob_frequency', k, '%', hz[4], ideal, 100*(ideal/hz[4]-1))
         if k <= .75:
             record('tracking', k, 'cents', hz[-1]/hz[4], 2, 1200*np.log2(2*hz[4]/hz[-1]), 5)
-        target = np.maximum(0., k+cv/5)
+        f = signal(len(cv))
+        f[:, 2], f[:, 6] = k, cv
+        target = render(path, f, 48000, -2)[-1]
         err = np.argmax(abs(rc-target))
         record('reso_cv', k, '% span', rc[err], target[err], 100*(target[err]-rc[err]), 1)
 

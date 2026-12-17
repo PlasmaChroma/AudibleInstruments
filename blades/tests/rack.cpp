@@ -44,7 +44,9 @@ int main() {
 	}
 	// Patch silence into channel 2 and crossfade the voices independently.
 	m->inputs[1].channels = 1;
+	m->params[14].setValue(.5f);
 	m->params[15].setValue(1.f);
+	m->inputs.back().setVoltage(-5.f, 0);
 	m->inputs.back().setVoltage(5.f, 15);
 	run(12000); // Allow the resonant filter to ring down before checking silence.
 	assert(m->outputs[2].getVoltage(15) == 0.f);
