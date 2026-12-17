@@ -343,7 +343,7 @@ struct Filter {
 	const unsigned short* grid = nullptr;
 	double outputState = 0., outputGain = 0., outputRate = 0., lastLP = 0., lastDelta = 0.;
 	Morph mode;
-	bool oscillating = false;
+	bool oscillating = false, single = false;
 
 	void set(double hz, double resonance, double morph, double rate, double cv = 0.) {
 		hz = limit(hz, .1, std::min(24114., rate * .42));
@@ -352,7 +352,10 @@ struct Filter {
 		double next = omega * 30e3 * 100e-12;
 		zBP += (next - cap) * charge(bp);
 		cap = next;
-		g = prewarp(.25*omega/rate, 1. + .68*cap);
+		// One trapezoidal step suffices with 96 samples per cycle and
+		// positive damping margin. Keep both steps near self-oscillation.
+		single = hz * 96. <= rate && resonance < .75;
+		g = prewarp((single ? .5 : .25)*omega/rate, 1. + .68*cap);
 		// R142 returns twice the VCA gain. R122 adds positive feedback.
 		double damping = 2. * fastExp(-3.488765 * std::max(0., resonance)) - .1;
 		// First-order phase lag of IC14A/B/D at the BP crossing. The
@@ -392,13 +395,15 @@ struct Filter {
 	}
 
 	double process(double x) {
-		// Two half steps resolve the BP limiter near self-oscillation.
-		// Hold the drive voltage and average both taps before decimation.
 		double y = integrate(x);
-		double firstBP = bp, firstLP = lastLP;
-		y = .5*(y + integrate(x));
-		meanBP = .5*(firstBP + bp);
-		meanLP = .5*(firstLP + lastLP);
+		meanBP = bp;
+		meanLP = lastLP;
+		if (!single) {
+			// Hold the drive voltage and average both taps before decimation.
+			y = .5*(y + integrate(x));
+			meanBP = .5*(meanBP + bp);
+			meanLP = .5*(meanLP + lastLP);
+		}
 		double out = outputLimiter(outputState + outputGain * (y * (60. / 62.) - outputState),
 			2. * outputGain, grid);
 		outputState = 2. * out - outputState;
