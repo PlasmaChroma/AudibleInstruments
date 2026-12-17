@@ -44,3 +44,22 @@ R80 is an audio taper with its wiper grounded. The fraction specifies the resist
 - [OPA167x](../datasheets/opa167x.pdf) uses a single pole, 16 MHz gain bandwidth, approximate slew limiting and ideal output drive with ±11 V clipping. Recovery from saturation is unreliable, particularly with negative DRIVE CV. The present cases use static controls only.
 - The [device models](models/analog.lib) use provisional diode parameters. The Zener knee at low current and the 1N4148 forward curves directly influence fold positions. Validate those against measurements before treating them as hardware targets.
 - Reducing the maximum integration step from 50 to 25 ns changed the full-fold sine by at most 0.268 mV at the sampled points. This checks numerical stability for this stimulus only.
+
+## Optional vendor Zener comparison
+
+Download the [Diodes Incorporated BZT585B5V1TQ SPICE model](https://www.diodes.com/part/view/BZT585B5V1TQ) and place the original file at `blades/.work/vendor/BZT585B5V1TQ.spice.txt`. Keep its original line endings. The runner checks the SHA-256 of the 2018-04-13 revision. The model is excluded from Git and is unnecessary for the default tests.
+
+From the repository root, run the following command with ngspice 42.
+
+```sh
+python3 blades/analysis/drive.py --vendor-zener
+```
+
+The runner substitutes the manufacturer's BZT585B5V1T subcircuit for D4 and D5 in a temporary deck. It retains the baseline 1N4148 and op-amp models. All seven cases run at full resolution. Every tenth sample is checked against [separate checkpoints](../reference/vendor-zener/) at 50 mV DC or 20 µs transient spacing. Adding `--write` in this mode updates only these checkpoints.
+
+| Measurement | Default | Vendor Zener |
+| --- | ---: | ---: |
+| Small-signal gain at 43% drive (V/V) | 0.9898 | 0.9902 |
+| IC2A output at +5 V input, maximum drive and fold (V) | 5.439 | 6.462 |
+
+PSpice compatibility mode handles T_ABS. ngspice 42 reports that it ignores IBVL and TBV1 on both devices. The [PSpice diode reference](https://rincon-mora.gatech.edu/spice/pspice.pdf#page=133) identifies these as the low-level reverse breakdown knee current and linear breakdown voltage temperature coefficient. The knee affects the clipping region, and this run does not establish the error relative to PSpice or hardware. The test stops if the ignored parameter list changes so the numerical comparison can be reviewed.

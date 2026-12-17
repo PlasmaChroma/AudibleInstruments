@@ -1,5 +1,8 @@
 """Generate or verify the Blades sheet 1 reference. Run from any directory."""
 import argparse
+from functools import partial
+import hashlib
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +27,25 @@ CASES = {
 }
 
 
-def simulate(drive, fold, cv, *, rctrl=5000, step=0.05):
+ZENER = WORK / 'vendor/BZT585B5V1TQ.spice.txt'
+ZENER_SHA256 = '22cf933473663eb5cc1d9dafeb12ec4c8cca5c58af98de763f2934c146759340'
+
+
+def vendor_deck():
+    """Substitute only the limiter pair, leaving the folding diodes unchanged."""
+    model = ZENER.read_bytes()
+    if hashlib.sha256(model).hexdigest() != ZENER_SHA256:
+        raise ValueError(f'Unexpected vendor model revision at {ZENER}')
+    drive = (ROOT / 'spice/subcircuits/drive.lib').read_text()
+    for part, node in [('D4', 'clip'), ('D5', 'tia')]:
+        original = f'{part} {node} common z5v1'
+        if drive.count(original) != 1:
+            raise ValueError(f'Check {part} wiring before substituting vendor model')
+        drive = drive.replace(original, f'X{part} {node} common BZT585B5V1T')
+    return model + b'\n' + drive.encode()
+
+
+def simulate(drive, fold, cv, *, rctrl=5000, step=0.05, vendor=None):
     deck = BENCH.replace('drive=1 fold=1 jack=0',
                          f'drive={drive} fold={fold} jack={int(cv is not None)}')
     deck = deck.replace('Vcv cv 0 0', f'Vcv cv 0 {cv or 0}')
@@ -33,12 +54,23 @@ def simulate(drive, fold, cv, *, rctrl=5000, step=0.05):
     with tempfile.TemporaryDirectory(dir=WORK) as directory:
         path = Path(directory)
         (path / 'spice').symlink_to(ROOT / 'spice')
+        flags = ['-n']
+        if vendor is not None:
+            # PSpice mode handles T_ABS. Use a private init file in the run directory.
+            (path / '.spiceinit').write_text('set ngbehavior=ps\n')
+            flags = []
+            (path / 'vendor.lib').write_bytes(vendor)
+            deck = deck.replace('spice/subcircuits/drive.lib', 'vendor.lib')
         (path / 'drive.cir').write_text(deck)
-        result = subprocess.run([SPICE, '-n', '-b', 'drive.cir'], cwd=path,
+        result = subprocess.run([SPICE, *flags, '-b', 'drive.cir'], cwd=path,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, timeout=60)
         if result.returncode or 'aborted' in result.stdout.lower() or 'Error' in result.stdout:
             raise RuntimeError(result.stdout)
+        if vendor is not None:
+            ignored = re.findall(r'unrecognized parameter \(([^)]+)\)', result.stdout.lower())
+            if sorted(ignored) != ['ibvl', 'ibvl', 'tbv1', 'tbv1']:
+                raise RuntimeError('Vendor model compatibility changed. Review log.\n' + result.stdout)
         dc, wave = [np.loadtxt(path / name, skiprows=1)
                     for name in ('transfer.dat', 'waveform.dat')]
     np.testing.assert_allclose(dc[:, 0], np.linspace(-5, 5, 2001), atol=1e-10)
@@ -50,7 +82,7 @@ def simulate(drive, fold, cv, *, rctrl=5000, step=0.05):
     return dc, wave[:, 1]
 
 
-def validate(results):
+def validate(results, run):
     dc = {name: pair[0] for name, pair in results.items()}
     np.testing.assert_allclose(dc['minimum'][:, 1], 5*100/220, atol=.002)
     np.testing.assert_allclose(dc['patched_2v'][:, 1], 2, atol=.001)
@@ -67,32 +99,48 @@ def validate(results):
     for name in ('minimum', 'near_unity', 'clip'):
         row = dc[name][1001]
         np.testing.assert_allclose(-row[3]/row[0], 10**(-row[2]/.66), rtol=.002)
-    fine = simulate(*CASES['fold'], step=.025)[1]
+    fine = run(*CASES['fold'], step=.025)[1]
     delta = np.max(abs(fine - results['fold'][1]))
     if delta > .001:
         raise ValueError(f'Timestep error {delta} V')
     print(f'Gain at 43% = {gain:.4f}, max timestep difference = {delta:.6f} V')
     for r in (4500, 5000, 5500):
-        row = simulate(*CASES['clip'], rctrl=r)[0][1001]
+        row = run(*CASES['clip'], rctrl=r)[0][1001]
         print(f'{r} ohm control input, VCA gain = {-row[3]/row[0]:.3f}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true', help='replace stored reference')
+    parser.add_argument('--vendor-zener', action='store_true',
+                        help='compare the local Diodes Inc. model against its own reference')
     args = parser.parse_args()
     if not SPICE:
         parser.error('Install ngspice or extract it under blades/.work/ng')
     WORK.mkdir(exist_ok=True)
-    results = {key: simulate(*case) for key, case in CASES.items()}
-    validate(results)
+    folder = ROOT / 'reference'
+    run = simulate
+    if args.vendor_zener:
+        if not ZENER.is_file():
+            parser.error(f'Missing {ZENER}. See blades/spice/README.md for setup.')
+        print('Experimental BZT585B5V1TQ comparison. ngspice ignores IBVL and TBV1.')
+        run = partial(simulate, vendor=vendor_deck())
+        folder /= 'vendor-zener'
+    results = {key: run(*case) for key, case in CASES.items()}
+    validate(results, run)
+    print(f"Full fold at +5 V input = {results['fold'][0][-1, -1]:.6f} V")
+    if args.write:
+        folder.mkdir(exist_ok=True)
     files = {}
     for name, (dc, wave) in results.items():
         files[name] = ('audio_V,j3_V,gaincv_V,clip_V,stage1_V,stage2_V,out_V', dc)
     files['sine'] = ('time_s,' + ','.join(k+'_V' for k in CASES),
                      np.column_stack([np.arange(2001)*2e-6, *(w for d, w in results.values())]))
     for name, (header, data) in files.items():
-        target = ROOT / 'reference' / (name + '.csv')
+        # Keep a compact set of checkpoints for the optional vendor comparison.
+        if args.vendor_zener:
+            data = data[::10]
+        target = folder / (name + '.csv')
         if args.write:
             np.savetxt(target, data, delimiter=',', header=header, comments='', fmt='%.9g')
         else:

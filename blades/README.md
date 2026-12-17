@@ -1,6 +1,6 @@
 # Blades reference workspace
 
-[SPICE baseline and reproduction instructions](spice/README.md) · [Drive transfer curves](reference/drive.svg)
+[SPICE baseline and reproduction instructions](spice/README.md) · [Vendor Zener comparison](spice/README.md#optional-vendor-zener-comparison) · [Drive transfer curves](reference/drive.svg)
 
 Run `python3 blades/analysis/drive.py` from the repository root with NumPy and ngspice installed. The regression checks run offline using only the tracked files.
 
