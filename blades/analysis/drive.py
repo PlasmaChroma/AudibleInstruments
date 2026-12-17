@@ -31,11 +31,28 @@ ZENER = WORK / 'vendor/BZT585B5V1TQ.spice.txt'
 ZENER_SHA256 = '22cf933473663eb5cc1d9dafeb12ec4c8cca5c58af98de763f2934c146759340'
 
 
-def vendor_deck():
+def correct_breakdown(model):
+    """Adapt only DR2 from the hash-checked model, in memory."""
+    text = model.decode('ascii')
+    card = next(line for line in text.splitlines() if line.startswith('.model DR2 '))
+    params = dict(field.split('=') for field in card.split('(', 1)[1].rstrip(')').split())
+    # Share RS between both reverse currents and the original forward path.
+    # Remove native BV so ngspice cannot count the high-current term twice.
+    branch = f"""Rdr2 1 intrinsic {params['RS']}
+D3 intrinsic 2 DR2
+Xknee intrinsic 2 reverse_knee knee={params['BV']} tempco={params['TBV1']}
++ hi={params['IBV']} nhi={params['NBV']} lo={params['IBVL']} nlo={params.get('NBVL', '1')}"""
+    text = text.replace('D3 1 2 DR2', branch).replace(card, f".model DR2 D(N={params['N']})")
+    return ('.include spice/models/breakdown.lib\n' + text).encode()
+
+
+def vendor_deck(corrected=False):
     """Substitute only the limiter pair, leaving the folding diodes unchanged."""
     model = ZENER.read_bytes()
     if hashlib.sha256(model).hexdigest() != ZENER_SHA256:
         raise ValueError(f'Unexpected vendor model revision at {ZENER}')
+    if corrected:
+        model = correct_breakdown(model)
     drive = (ROOT / 'spice/subcircuits/drive.lib').read_text()
     for part, node in [('D4', 'clip'), ('D5', 'tia')]:
         original = f'{part} {node} common z5v1'
@@ -45,12 +62,12 @@ def vendor_deck():
     return model + b'\n' + drive.encode()
 
 
-def simulate(drive, fold, cv, *, rctrl=5000, step=0.05, vendor=None):
+def simulate(drive, fold, cv, *, rctrl=5000, step=0.05, vendor=None, temperature=27):
     deck = BENCH.replace('drive=1 fold=1 jack=0',
                          f'drive={drive} fold={fold} jack={int(cv is not None)}')
     deck = deck.replace('Vcv cv 0 0', f'Vcv cv 0 {cv or 0}')
     deck = deck.replace('0.05u', f'{step}u')
-    deck = deck.replace('.temp 27', f'.temp 27\n.param rctrl={rctrl}')
+    deck = deck.replace('.temp 27', f'.temp {temperature}\n.param rctrl={rctrl}')
     with tempfile.TemporaryDirectory(dir=WORK) as directory:
         path = Path(directory)
         (path / 'spice').symlink_to(ROOT / 'spice')
@@ -69,7 +86,8 @@ def simulate(drive, fold, cv, *, rctrl=5000, step=0.05, vendor=None):
             raise RuntimeError(result.stdout)
         if vendor is not None:
             ignored = re.findall(r'unrecognized parameter \(([^)]+)\)', result.stdout.lower())
-            if sorted(ignored) != ['ibvl', 'ibvl', 'tbv1', 'tbv1']:
+            expected = [] if b'Xknee ' in vendor else ['ibvl', 'ibvl', 'tbv1', 'tbv1']
+            if sorted(ignored) != expected:
                 raise RuntimeError('Vendor model compatibility changed. Review log.\n' + result.stdout)
         dc, wave = [np.loadtxt(path / name, skiprows=1)
                     for name in ('transfer.dat', 'waveform.dat')]
@@ -112,20 +130,27 @@ def validate(results, run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true', help='replace stored reference')
-    parser.add_argument('--vendor-zener', action='store_true',
-                        help='compare the local Diodes Inc. model against its own reference')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--corrected-zener', action='store_true',
+                       help='apply both PSpice breakdown terms to the local model')
+    modes.add_argument('--vendor-zener', action='store_true',
+                       help='compare the local Diodes Inc. model against its own reference')
     args = parser.parse_args()
     if not SPICE:
         parser.error('Install ngspice or extract it under blades/.work/ng')
     WORK.mkdir(exist_ok=True)
     folder = ROOT / 'reference'
     run = simulate
-    if args.vendor_zener:
+    if args.vendor_zener or args.corrected_zener:
         if not ZENER.is_file():
             parser.error(f'Missing {ZENER}. See blades/spice/README.md for setup.')
-        print('Experimental BZT585B5V1TQ comparison. ngspice ignores IBVL and TBV1.')
-        run = partial(simulate, vendor=vendor_deck())
-        folder /= 'vendor-zener'
+        if args.corrected_zener:
+            print('BZT585B5V1TQ with reconstructed IBVL and TBV1')
+            folder /= 'corrected-zener'
+        else:
+            print('Experimental BZT585B5V1TQ comparison. ngspice ignores IBVL and TBV1.')
+            folder /= 'vendor-zener'
+        run = partial(simulate, vendor=vendor_deck(args.corrected_zener))
     results = {key: run(*case) for key, case in CASES.items()}
     validate(results, run)
     print(f"Full fold at +5 V input = {results['fold'][0][-1, -1]:.6f} V")
@@ -138,7 +163,7 @@ def main():
                      np.column_stack([np.arange(2001)*2e-6, *(w for d, w in results.values())]))
     for name, (header, data) in files.items():
         # Keep a compact set of checkpoints for the optional vendor comparison.
-        if args.vendor_zener:
+        if args.vendor_zener or args.corrected_zener:
             data = data[::10]
         target = folder / (name + '.csv')
         if args.write:

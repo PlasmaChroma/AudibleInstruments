@@ -63,3 +63,29 @@ The runner substitutes the manufacturer's BZT585B5V1T subcircuit for D4 and D5 i
 | IC2A output at +5 V input, maximum drive and fold (V) | 5.439 | 6.462 |
 
 PSpice compatibility mode handles T_ABS. ngspice 42 reports that it ignores IBVL and TBV1 on both devices. The [PSpice diode reference](https://rincon-mora.gatech.edu/spice/pspice.pdf#page=133) identifies these as the low-level reverse breakdown knee current and linear breakdown voltage temperature coefficient. The knee affects the clipping region, and this run does not establish the error relative to PSpice or hardware. The test stops if the ignored parameter list changes so the numerical comparison can be reviewed.
+
+## Corrected Zener comparison
+
+Use this variant for nominal D4/D5 clipping estimates. It requires the same unmodified vendor file as the comparison above. Run from the repository root.
+
+```sh
+python3 blades/analysis/check_breakdown.py
+python3 blades/analysis/drive.py --corrected-zener
+```
+
+The first command works without the vendor file. It checks the two reverse currents independently and together through 2.05 Ω at 111 voltages from 4.55 to 5.10 V at each of 17, 27, 37 and 47 °C. The second checks the entire drive circuit at 27 °C against [dedicated checkpoints](../reference/corrected-zener/). Append `--write` to the second command only to refresh those checkpoints.
+
+The [adapter](../analysis/drive.py) reads the pinned DR2 model card into memory. It preserves the other two vendor branches and the DR2 forward diode. It moves DR2's series resistance outside the intrinsic junction, disables native breakdown on that diode and connects [two reverse current sources](models/breakdown.lib) across the junction. Both currents therefore see the same voltage after the series drop. The vendor file remains unchanged.
+
+Following the [PSpice Reference Manual, pp. 133–135](https://rincon-mora.gatech.edu/spice/pspice.pdf#page=134), for positive reverse junction voltage V and temperature T in °C,
+
+```text
+BV(T) = BV × (1 + TBV1 × (T − 27))
+VT = k × (T + 273.15) / q
+Irev = IBV × exp((V − BV(T)) / (NBV × VT))
+     + IBVL × exp((V − BV(T)) / (NBVL × VT))
+```
+
+NBVL defaults to 1. The model uses a linear continuation above an exponential argument of 12 to limit extreme solver trial values. The verified range stays below this threshold. The nominal temperature is fixed at 27 °C.
+
+At +5 V input, maximum drive and full fold, the corrected IC2A output is 5.718 V versus 6.462 V with both terms ignored. TBV1 contributes zero shift at nominal temperature. The reconstructed breakdown equations have been checked numerically. Native PSpice and hardware validation remain open, including temperature behavior of the rest of the circuit.

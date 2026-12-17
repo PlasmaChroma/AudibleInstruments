@@ -1,0 +1,11 @@
+* PSpice diode reverse currents, Reference Manual pp. 133-135.
+* va is the intrinsic anode after the shared series resistance.
+* The calling model supplies the ordinary forward diode with BV disabled.
+.subckt reverse_knee va vk params: knee=1 tempco=0 hi=0 nhi=1 lo=0 nlo=1
+* 27 C nominal as in the drive deck. temper is actual device ambient in C.
+.func overdrive(x) {(x-knee*(1+tempco*(temper-27)))/(8.617333262145e-5*(temper+273.15))}
+* Continue linearly above 12 thermal voltages for Newton trial steps.
+.func safeexp(x) {exp(min(x,12))*(1+max(0,x-12))}
+Bhigh vk va I={hi*safeexp(overdrive(v(vk,va))/nhi)}
+Blow vk va I={lo*safeexp(overdrive(v(vk,va))/nlo)}
+.ends reverse_knee
