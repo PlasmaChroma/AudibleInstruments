@@ -3,7 +3,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-#include "../Shelves/aafilter.hpp"
+#include "resampling.hpp"
 
 namespace blades {
 
@@ -284,8 +284,8 @@ inline double outputCoefficient(double rate) {
 }
 
 struct OutputIndex {
-	static constexpr int count = 5;
-	double rates[count] = {120000., 132300., 144000., 176400., 192000.};
+	static constexpr int count = 9;
+	double rates[count] = {44100., 48000., 88200., 96000., 120000., 132300., 144000., 176400., 192000.};
 	unsigned short grid[count][4096];
 	OutputIndex() {
 		for (int r = 0; r < count; ++r) {
@@ -509,7 +509,17 @@ struct ChannelControls {
 	Servo a, c, gain;
 };
 
+struct FixedState {
+	History<16> input[2];
+	History<24> output[3];
+	Frame delay[6];
+	int phase = 0, cursor = 0;
+};
+
 struct Engine {
+	Conversion conversion = Conversion::Normal;
+	const FixedBank* bank = nullptr;
+	FixedState fixed;
 	int factor = 1;
 	double rate = 0., driveAlpha = 0.;
 	Drive drives[2];
@@ -522,14 +532,24 @@ struct Engine {
 	bool configured = false, secondActive = false;
 	double driven[2] = {};
 	Filter filters[2];
-	shelves::UpsamplingAAFilter<double> up[2];
-	shelves::DownsamplingAAFilter<double> down[3];
+	RateFilter<shelves::UpsamplingAAFilter<double>> up[2];
+	RateFilter<shelves::DownsamplingAAFilter<double>> down[3];
 
-	void init(double sampleRate) {
+	void init(double sampleRate, Quality quality = Quality::High) {
+		conversion = conversionFor(sampleRate, quality);
 		configured = secondActive = false;
 		routing = Control{};
 		factor = shelves::OversamplingFactor(sampleRate);
+		if (conversion == Conversion::Double)
+			factor = 2;
+		else if (conversion == Conversion::Native)
+			factor = 1;
 		rate = sampleRate * factor;
+		if (conversion == Conversion::Fixed) {
+			bank = sampleRate == 88200. ? &fixed88 : &fixed96;
+			fixed = FixedState{};
+			rate = 144000.;
+		}
 		pitchAlpha = 1. / (1. + 2.*rate*30e3*220e-12);
 		resAlpha = 1. / (1. + 2.*rate*20e3*220e-12);
 		routeAlpha = 1. / (1. + 2.*rate*100e3*220e-12);
@@ -546,10 +566,10 @@ struct Engine {
 			filters[i] = Filter{};
 			driven[i] = 0.;
 			drives[i] = Drive{};
-			up[i].Init(sampleRate);
+			up[i].init(sampleRate, true, conversion);
 		}
 		for (auto& f : down)
-			f.Init(sampleRate);
+			f.init(sampleRate, false, conversion);
 	}
 
 	double channel(int i, Drive& drive, double x) {
@@ -557,7 +577,27 @@ struct Engine {
 		return filters[i].process(driven[i]);
 	}
 
-	Output process(const Frame& frame) {
+	Output process(const Frame& incoming) {
+		if (conversion == Conversion::Native)
+			return render<Conversion::Native>(incoming);
+		if (conversion == Conversion::Fixed) {
+			// The input FIR lags by 7.5 frames. Control::at already
+			// delays by three frames, so add five and advance by 0.5.
+			if (!configured)
+				for (auto& f : fixed.delay)
+					f = incoming;
+			fixed.delay[fixed.cursor] = incoming;
+			fixed.cursor = (fixed.cursor + 1) % 6;
+			for (int i = 0; i < 2; ++i)
+				fixed.input[i].push(incoming.ch[i].audio);
+			secondActive |= incoming.ch[1].audio != 0.;
+			return render<Conversion::Fixed>(fixed.delay[fixed.cursor]);
+		}
+		return render<Conversion::Normal>(incoming);
+	}
+
+	template<Conversion path>
+	Output render(const Frame& frame) {
 		Output output;
 		// An unused second jack needs no upsampling until the first input
 		// sample. Keep processing after that to preserve the filter history.
@@ -571,8 +611,13 @@ struct Engine {
 			ctl.mode.push(Morph::request(c.mode, c.modeCV), !configured);
 		}
 		routing.push(Routing::request(frame.routing, frame.routingCV), !configured);
-		for (int j = 0; j < factor; ++j) {
-			double t = double(j)/factor;
+		const bool fractional = path == Conversion::Fixed;
+		const bool native = path == Conversion::Native;
+		int end = fractional ? bank->ticks : native ? 1 : factor;
+		int step = fractional ? bank->step : 1;
+		int j = fractional ? fixed.phase : 0;
+		for (; j < end; j += step) {
+			double t = double(j)/end + (fractional ? .5 : 0.);
 			double q = topology.process(routing.at(t), routeAlpha, !configured);
 			double mix = 1. - main.process(q, 2.*servoStep, !configured);
 			double series = 1. - raw.process(2.*q, servoStep, !configured);
@@ -601,17 +646,44 @@ struct Engine {
 					ctl.c.process(w-.02, servoStep, !configured));
 			}
 			configured = true;
-			double x = up[0].Process(j == 0 ? frame.ch[0].audio * factor : 0.);
-			double y = secondActive ? up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.) : 0.;
+			double x, y;
+			if (fractional) {
+				x = fixed.input[0].read(bank->input[j]);
+				y = secondActive ? fixed.input[1].read(bank->input[j]) : 0.;
+			}
+			else if (native) {
+				x = frame.ch[0].audio;
+				y = frame.ch[1].audio;
+			}
+			else {
+				x = up[0].Process(j == 0 ? frame.ch[0].audio * factor : 0.);
+				y = secondActive ? up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.) : 0.;
+			}
 			double a = channel(0, drives[0], x);
 			if (!frame.patched)
 				y = (x + series * (a - x)) * (30. / 31.); // R194 into R34
 			double b = channel(1, drives[1], y);
-			output.out[0] = down[0].Process(a);
-			output.out[1] = down[1].Process(b);
-			output.main = down[2].Process(a + mix * (b - a));
+			double mainOut = a + mix * (b - a);
+			if (fractional) {
+				fixed.output[0].push(a);
+				fixed.output[1].push(b);
+				fixed.output[2].push(mainOut);
+			}
+			else {
+				output.out[0] = native ? a : down[0].Process(a);
+				output.out[1] = native ? b : down[1].Process(b);
+				output.main = native ? mainOut : down[2].Process(mainOut);
+			}
 			for (int i = 0; i < 2; ++i)
 				output.level[i] = std::max(output.level[i], std::abs(driven[i]));
+		}
+		if (fractional) {
+			// Carry the integer remainder to avoid cumulative clock drift.
+			fixed.phase = j - end;
+			const auto& weights = bank->output[fixed.phase];
+			output.out[0] = fixed.output[0].read(weights);
+			output.out[1] = fixed.output[1].read(weights);
+			output.main = fixed.output[2].read(weights);
 		}
 		return output;
 	}

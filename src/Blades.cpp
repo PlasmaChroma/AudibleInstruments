@@ -1,4 +1,5 @@
 #include "plugin.hpp"
+#include <atomic>
 #include "Blades/engine.hpp"
 
 struct Blades : Module {
@@ -44,6 +45,23 @@ struct Blades : Module {
 
 	blades::Engine voices[PORT_MAX_CHANNELS];
 	int active = 0;
+	using Quality = blades::Quality;
+	std::atomic<Quality> quality{Quality::High};
+	Quality running = Quality::High;
+	float fade = 1.f;
+
+	json_t* dataToJson() override {
+		auto selected = quality.load();
+		const char* name = selected == Quality::Balanced ? "balanced"
+			: selected == Quality::Economy ? "economy" : "high";
+		return json_pack("{s:s}", "quality", name);
+	}
+
+	void dataFromJson(json_t* root) override {
+		const char* name = json_string_value(json_object_get(root, "quality"));
+		quality.store(name && std::string(name) == "balanced" ? Quality::Balanced
+			: name && std::string(name) == "economy" ? Quality::Economy : Quality::High);
+	}
 
 	Blades() {
 		config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
@@ -85,11 +103,29 @@ struct Blades : Module {
 	}
 
 	void process(const ProcessArgs& args) override {
+		// Fade through silence when the circuit clock changes. Avoid
+		// running two complete engines during a polyphonic transition.
+		Quality selected = quality.load();
+		if (!active) {
+			running = selected;
+			fade = 1.f;
+		}
+		else if (selected != running && blades::conversionFor(args.sampleRate, selected)
+				!= blades::conversionFor(args.sampleRate, running)) {
+			fade = std::max(0.f, fade - 500.f * args.sampleTime);
+			if (fade == 0.f) {
+				running = selected;
+				active = 0;
+			}
+		}
+		else if (fade < 1.f)
+			fade = std::min(1.f, fade + 500.f * args.sampleTime);
+
 		int channels = 1;
 		for (auto& port : inputs)
 			channels = std::max(channels, port.getChannels());
 		for (int c = active; c < channels; ++c)
-			voices[c].init(args.sampleRate);
+			voices[c].init(args.sampleRate, running);
 		active = channels;
 		for (auto& port : outputs)
 			port.setChannels(channels);
@@ -116,10 +152,10 @@ struct Blades : Module {
 			frame.routingCV = params[ROUTING_AMOUNT_PARAM].getValue() * inputs[ROUTING_INPUT].getPolyVoltage(c);
 			auto out = voices[c].process(frame);
 			for (int i = 0; i < 2; ++i) {
-				outputs[OUT_OUTPUT + i].setVoltage(out.out[i], c);
+				outputs[OUT_OUTPUT + i].setVoltage(fade * out.out[i], c);
 				levels[i] = std::max(levels[i], out.level[i]);
 			}
-			outputs[MAIN_OUTPUT].setVoltage(out.main, c);
+			outputs[MAIN_OUTPUT].setVoltage(fade * out.main, c);
 		}
 		const float colors[2][3] = {{1.f, .18f, .36f}, {.12f, 1.f, .66f}};
 		for (int i = 0; i < 2; ++i)
@@ -130,6 +166,16 @@ struct Blades : Module {
 };
 
 struct BladesWidget : ModuleWidget {
+	void appendContextMenu(Menu* menu) override {
+		auto* module = dynamic_cast<Blades*>(this->module);
+		if (!module)
+			return;
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createIndexSubmenuItem("Processing quality", {"High", "Balanced", "Economy"},
+			[module]() { return static_cast<int>(module->quality.load()); },
+			[module](size_t index) { module->quality.store(static_cast<blades::Quality>(index)); }));
+	}
+
 	BladesWidget(Blades* module) {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/Blades.svg")));
