@@ -1,0 +1,88 @@
+// Headless Rack SDK integration test. Link the actual built plugin.
+#include "../../src/plugin.hpp"
+#include <cassert>
+#include <iostream>
+#include <memory>
+
+int main() {
+	assert(modelBlades->slug == "Blades");
+	std::unique_ptr<engine::Module> m(modelBlades->createModule());
+	assert(m->inputs.size() == 13 && m->params.size() == 17);
+	assert(m->outputs.size() == 3 && m->lights.size() == 7);
+	// All rotary controls start at noon, including bipolar attenuverters.
+	for (int i = 0; i < 16; ++i) {
+		auto* q = m->paramQuantities[i];
+		float midpoint = .5f * (q->minValue + q->maxValue);
+		assert(std::abs(q->defaultValue - midpoint) < 1e-5f);
+		assert(std::abs(m->params[i].getValue() - midpoint) < 1e-5f);
+	}
+	assert(m->params[16].getValue() == 0.f);
+	engine::Module::ProcessArgs args{48000.f, 1.f / 48000.f, 0};
+	auto run = [&](int frames) {
+		for (int i = 0; i < frames; ++i) {
+			m->process(args);
+			++args.frame;
+			for (auto& output : m->outputs)
+				for (int c = 0; c < output.getChannels(); ++c)
+					assert(std::isfinite(output.getVoltage(c)) && std::abs(output.getVoltage(c)) < 30.f);
+		}
+	};
+	for (auto& output : m->outputs)
+		output.channels = 1;
+	m->inputs[0].channels = 1;
+	m->inputs[0].setVoltage(.25f);
+	m->inputs.back().channels = 16; // Only routing CV is polyphonic.
+	// Use low-pass for DC checks since the default band-pass rejects DC.
+	m->params[8].setValue(0.f);
+	m->params[9].setValue(0.f);
+	m->params[14].setValue(0.f);
+	run(3000);
+	for (auto& out : m->outputs) {
+		assert(out.getChannels() == 16);
+		assert(out.getVoltage() > .4f);
+		assert(out.getVoltage(15) == out.getVoltage());
+	}
+	// Patch silence into channel 2 and crossfade the voices independently.
+	m->inputs[1].channels = 1;
+	m->params[15].setValue(1.f);
+	m->inputs.back().setVoltage(5.f, 15);
+	run(12000); // Allow the resonant filter to ring down before checking silence.
+	assert(m->outputs[2].getVoltage(15) == 0.f);
+	assert(m->outputs[2].getVoltage() > .4f);
+	assert(m->paramQuantities[1]->getUnit() == " Hz");
+	m->params[16].setValue(1.f);
+	assert(m->paramQuantities[1]->getUnit() == " semitones");
+	m->inputs.back().channels = 1;
+	run(100);
+	assert(m->outputs[2].getChannels() == 1);
+	assert(m->lights[6].getBrightness() == 1.f);
+	assert(m->lights[0].getBrightness() > 0.f);
+	// Exercise all paths at extreme settings with audio-rate CV.
+	for (auto& param : m->paramQuantities)
+		m->params[param->paramId].setValue(param->maxValue);
+	for (auto& input : m->inputs)
+		input.channels = 16;
+	for (int i = 0; i < 8192; ++i) {
+		int k = 1;
+		for (auto& input : m->inputs) {
+			for (int c = 0; c < 16; ++c)
+				input.setVoltage(10.f * std::sin(.014f * k * i + c), c);
+			++k;
+		}
+		run(1);
+	}
+	// A rate change must discard the old audio and feedback history.
+	m->onSampleRateChange({96000.f, 1.f / 96000.f});
+	args.sampleRate = 96000.f;
+	args.sampleTime = 1.f / args.sampleRate;
+	for (auto& param : m->paramQuantities)
+		m->params[param->paramId].setValue(param->defaultValue);
+	for (auto& input : m->inputs)
+		input.channels = 0;
+	m->inputs[0].setVoltage(0.f);
+	m->inputs[1].setVoltage(0.f);
+	run(64);
+	for (auto& output : m->outputs)
+		assert(output.getChannels() == 1 && output.getVoltage() == 0.f);
+	std::cout << "Rack defaults, port normals, polyphony, lights and modulation passed\n";
+}

@@ -1,0 +1,30 @@
+* Blades v4.0 sheet 3, Emilie Gillet, CC BY-SA 3.0. See blades/README.md.
+* Force the VCA port voltages directly. C72 is DNP.
+.subckt filter1 input freq res hp bp lp
+R114 input sum 30k
+R110 lp sum 30k
+R122 bp sum 300k
+R115 hp sum 30k
+XIC14B 0 sum hp opa167x
+
+R132 hp bandin 30k
+R136 bandin comp1 510
+C77 comp1 0 560p
+XIC16A bandin bandout freq v2164
+C62 bandout bp 220p
+XIC14A 0 bandout bp opa167x
+D21 bandin pair z5v1
+D24 bp pair z5v1
+
+R142 bp return 15k
+R138 return comp2 510
+C81 comp2 0 560p
+XIC16B return bandin res v2164
+
+R131 bp lowin 30k
+R134 lowin comp3 510
+C75 comp3 0 560p
+XIC16D lowin lowout freq v2164
+C63 lowout lp 220p
+XIC14D 0 lowout lp opa167x
+.ends filter1

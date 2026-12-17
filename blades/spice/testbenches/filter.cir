@@ -1,0 +1,17 @@
+Blades filter 1, forced controls
+.include spice/models/analog.lib
+.include spice/subcircuits/filter.lib
+.temp 27
+.options reltol=1e-6 abstol=1p vntol=1n
+Vf freq 0 0.912
+Vr res 0 0.8
+Vin input 0 dc 0 ac 1 pulse(0 10m 1u 100n 100n 50u 1)
+Xd input freq res hp bp lp filter1
+.control
+set wr_singlescale
+set numdgt=14
+ac dec 200 1 200k
+wrdata response.dat v(hp) v(bp) v(lp)
+quit
+.endc
+.end

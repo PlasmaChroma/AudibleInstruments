@@ -85,6 +85,13 @@ Based on [Veils](https://mutable-instruments.net/modules/veils), [Manual](https:
 Based on [Ripples](https://mutable-instruments.net/modules/ripples), [Manual](https://mutable-instruments.net/modules/ripples/manual/)
 - Virtual analog model provided by [Alright Devices](https://www.alrightdevices.com/) after successful crowdfunding.
 
+### Dual Multimode Filter
+Based on [Blades](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/), [Manual](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/manual/)
+
+All knobs start at noon, with both filters in band-pass mode and SHIFT off. Patch IN 1 and MAIN. Turn ROUTING from filter 1 through parallel at noon to series fully clockwise. Patching IN 2 makes ROUTING an output crossfader. SHIFT couples the cutoffs, with filter 2 at noon for unison. Turn up resonance for self-oscillation. Each drive response control moves from soft clipping to wavefolding.
+
+This first circuit-derived model supports up to 16 voices. See the [model notes and tests](blades/tests/README.md) for validation limits.
+
 ### EQ Filter
 Based on [Shelves](https://mutable-instruments.net/modules/shelves), [Manual](https://mutable-instruments.net/modules/shelves/manual/)
 - Virtual analog model provided by [Alright Devices](https://www.alrightdevices.com/) after successful crowdfunding.

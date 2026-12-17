@@ -294,6 +294,19 @@
         "Reverb",
         "Hardware clone"
       ]
+    },
+    {
+      "slug": "Blades",
+      "name": "Blades",
+      "description": "Dual multimode filter with wavefolding, variable routing and cutoff coupling",
+      "manualUrl": "https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/manual/",
+      "modularGridUrl": "https://www.modulargrid.net/e/mutable-instruments-blades",
+      "tags": [
+        "Filter",
+        "Waveshaper",
+        "Hardware clone",
+        "Polyphonic"
+      ]
     }
   ]
 }

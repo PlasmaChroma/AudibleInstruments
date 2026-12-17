@@ -29,4 +29,5 @@ void init(rack::Plugin* p) {
 	p->addModel(modelShelves);
 	p->addModel(modelStreams);
 	p->addModel(modelBeads);
+	p->addModel(modelBlades);
 }

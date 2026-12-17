@@ -46,13 +46,16 @@ Xknee intrinsic 2 reverse_knee knee={params['BV']} tempco={params['TBV1']}
     return ('.include spice/models/breakdown.lib\n' + text).encode()
 
 
-def vendor_deck(corrected=False):
-    """Substitute only the limiter pair, leaving the folding diodes unchanged."""
+def vendor_model(corrected=False):
     model = ZENER.read_bytes()
     if hashlib.sha256(model).hexdigest() != ZENER_SHA256:
         raise ValueError(f'Unexpected vendor model revision at {ZENER}')
-    if corrected:
-        model = correct_breakdown(model)
+    return correct_breakdown(model) if corrected else model
+
+
+def vendor_deck(corrected=False):
+    """Substitute only the limiter pair, leaving the folding diodes unchanged."""
+    model = vendor_model(corrected)
     drive = (ROOT / 'spice/subcircuits/drive.lib').read_text()
     for part, node in [('D4', 'clip'), ('D5', 'tia')]:
         original = f'{part} {node} common z5v1'

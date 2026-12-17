@@ -89,3 +89,26 @@ Irev = IBV × exp((V − BV(T)) / (NBV × VT))
 NBVL defaults to 1. The model uses a linear continuation above an exponential argument of 12 to limit extreme solver trial values. The verified range stays below this threshold. The nominal temperature is fixed at 27 °C.
 
 At +5 V input, maximum drive and full fold, the corrected IC2A output is 5.718 V versus 6.462 V with both terms ignored. TBV1 contributes zero shift at nominal temperature. The reconstructed breakdown equations have been checked numerically. Native PSpice and hardware validation remain open, including temperature behavior of the rest of the circuit.
+
+## Filter 1 at forced control voltages
+
+Run `python3 blades/analysis/filter.py` from the repository root. Add `--corrected-zener` to include the local BZT585B5V1TQ comparison. This uses the vendor file described above. The [testbench](testbenches/filter.cir) and [sheet 3 core](subcircuits/filter.lib) stop at the three internal filter nodes. They exclude the panel controls, frequency calibration, drive, output mixer and channel 2.
+
+The script chooses VCA control voltages for ideal frequencies of 100 Hz, 1 kHz, 10 kHz and 18 kHz. At each frequency it tests resonance cell gains of 0.04, 0.06, 0.15 and 0.5. It finds the zero crossing of the imaginary part of the inverse BP transfer. The real part there estimates damping. Interpolating the sign change in damping gives a local estimate of onset. The AC tests repeat at twice the frequency resolution. Unstable operating points are used only to linearize around zero.
+
+At the nominal 1 kHz setting a 10 mV, 50 µs pulse tests both sides of the estimated onset. The script checks the envelope growth and decay signs and repeats with half the maximum timestep. For the corrected model the onset estimate is 0.85778 V on the resonance cell, with slopes of +31.02/s and −30.94/s at gains 0.005 below and above the crossing. This test ends before nonlinear settling.
+
+### Results with ngspice 42 at 27 °C
+
+BP zero-phase frequency in Hz at resonance cell gain 0.15, all controls fixed at the same voltages across columns.
+
+| Ideal | Zero junction capacitance | Generic 80 pF per device | Vendor 200 pF per device |
+| ---: | ---: | ---: | ---: |
+| 100 | 100.00 | 99.96 | 99.90 |
+| 1000 | 999.95 | 996.20 | 990.65 |
+| 10000 | 9996.84 | 9640.23 | 9170.32 |
+| 18000 | 17990.15 | 16882.12 | 15547.30 |
+
+D21 and D24 connect BP to the input of IC16A. At zero bias their equal junction capacitances form a series pair. The first integrator sees an effective capacitance of approximately C62 + A × Cpair. The second keeps C63. For equal integrating capacitors C, the [ideal frequency](../spec/04-filter-core.md) therefore gains a factor of 1 / sqrt(1 + A × Cpair / C). The script checks all measured crossings against this prediction within 0.2%. The corrected variant also changes the diode conduction model. The generic versus zero-capacitance comparison isolates capacitance alone.
+
+This demonstrates sensitivity to assumed zero-bias capacitance. The current DSP uses a memoryless limiter. Do not apply the measured shift as a fixed EQ or global tuning correction. First check bias and signal dependence, actual control loading, and sustained oscillation frequency.
