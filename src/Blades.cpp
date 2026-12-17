@@ -107,12 +107,13 @@ struct Blades : Module {
 				ch.drive = params[DRIVE_PARAM + i].getValue();
 				ch.driveCV = inputs[DRIVE_INPUT + i].getNormalPolyVoltage(5.f / 2.2f, c);
 				ch.fold = params[FOLD_PARAM + i].getValue();
-				ch.resonance = params[RESO_PARAM + i].getValue()
-					+ .2f * params[RESO_AMOUNT_PARAM + i].getValue() * inputs[RESO_INPUT + i].getPolyVoltage(c);
-				ch.mode = params[MODE_PARAM + i].getValue() + .2f * inputs[MODE_INPUT + i].getPolyVoltage(c);
+				ch.resonance = blades::resonancePort(params[RESO_PARAM + i].getValue(),
+					params[RESO_AMOUNT_PARAM + i].getValue() * inputs[RESO_INPUT + i].getPolyVoltage(c));
+				ch.mode = params[MODE_PARAM + i].getValue();
+				ch.modeCV = inputs[MODE_INPUT + i].getPolyVoltage(c);
 			}
-			frame.routing = params[ROUTING_PARAM].getValue()
-				+ .2f * params[ROUTING_AMOUNT_PARAM].getValue() * inputs[ROUTING_INPUT].getPolyVoltage(c);
+			frame.routing = params[ROUTING_PARAM].getValue();
+			frame.routingCV = params[ROUTING_AMOUNT_PARAM].getValue() * inputs[ROUTING_INPUT].getPolyVoltage(c);
 			auto out = voices[c].process(frame);
 			for (int i = 0; i < 2; ++i) {
 				outputs[OUT_OUTPUT + i].setVoltage(out.out[i], c);
