@@ -1,0 +1,7 @@
+.work/
+__pycache__/
+/datasheets/
+/docs/
+/hardware_design/
+/transfer.dat
+/waveform.dat

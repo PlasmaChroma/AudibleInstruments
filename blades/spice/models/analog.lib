@@ -1,0 +1,18 @@
+* Nominal behavioral devices, 27 C. See spice/README.md.
+.param rctrl=5k
+.subckt v2164 in out ctrl
+Vsense in 0 0
+Rcontrol ctrl 0 {rctrl}
+Bsignal 0 out I={i(Vsense)*exp(-3.488765*max(-0.66,min(3.3,v(ctrl))))}
+.ends v2164
+
+* Dominant pole, 100k DC gain, 16 MHz GBW, approx 9 V/us.
+.subckt opa167x plus minus out
+Bgm 0 pole I={0.009*tanh(11.1701*v(plus,minus))}
+Rp pole 0 994.72k
+Cp pole 0 1n
+Bbuffer out 0 V={max(-11,min(11,v(pole)))}
+.ends opa167x
+
+.model d4148 d(is=4n n=1.9 rs=0.65 cjo=2p tt=4n)
+.model z5v1 d(is=1n n=1.6 rs=2 bv=5.1 ibv=5m cjo=80p)

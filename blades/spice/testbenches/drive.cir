@@ -1,0 +1,21 @@
+Blades drive channel 1
+.include spice/models/analog.lib
+.include spice/subcircuits/drive.lib
+.options reltol=1e-5 abstol=1p vntol=1u
+.temp 27
+Vp refp 0 5
+Vn refn 0 -5
+Va audio 0 dc 0 sin(0 5 1k)
+Vcv cv 0 0
+Xd audio cv refp refn out drive1 drive=1 fold=1 jack=0
+.control
+set wr_singlescale
+set wr_vecnames
+dc Va -5 5 0.005
+wrdata transfer.dat v(xd.j3) v(xd.gaincv) v(xd.clip) v(xd.stage1) v(xd.stage2) v(out)
+tran 2u 4m 0 0.05u
+linearize v(out)
+wrdata waveform.dat v(out)
+quit
+.endc
+.end

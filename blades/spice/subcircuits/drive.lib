@@ -1,0 +1,55 @@
+* Adapted from Blades sheet 1 by Emilie Gillet, CC BY-SA 3.0. See blades/README.md.
+* Blades v4.0 sheet 1, J10 -> IN_1. Ground = 0.
+* jack=0 connects the J3 normal, jack=1 uses cv.
+* fold is electrical travel from grounded lower end to grounded upper end.
+.subckt drive1 audio cv refp refn out params: drive=0.4 fold=0 jack=0
+R182 refp normal 120k
+Rnormal normal j3 {1m+jack*1e12}
+Rcable cv j3 {1m+(1-jack)*1e12}
+R22 j3 sum 100k
+R17a refp wiper {1m+10k*(1-drive)}
+R17b wiper 0 {1m+10k*drive}
+R11 wiper sum 62k
+R21 refn sum 10meg
+R32 refn bias 100k
+R40 bias bypass 510
+C22 bypass 0 560p
+XIC4A bias sum half v2164
+XIC2B 0 sum gaincv opa167x
+C10 sum gaincv 220p
+R27 gaincv half 5.1k
+R41 half 0 5.1k
+
+R33 audio input 30k
+R36 input hf 510
+C21 hf 0 560p
+XIC4D input tia gaincv v2164
+XIC2C 0 tia clip opa167x
+R24 tia clip 30k
+C12 tia clip 18p
+D5 tia common z5v1
+D4 clip common z5v1
+
+R61 clip neg1 100k
+R66 clip pos1 100k
+D14 pos1 0 d4148
+D15 0 pos1 d4148
+R58 neg1 stage1 30k
+XIC6B pos1 neg1 stage1 opa167x
+R50 stage1 neg2 100k
+R65 stage1 pos2 100k
+D18 pos2 0 d4148
+D17 0 pos2 d4148
+R51 neg2 stage2 100k
+XIC6A pos2 neg2 stage2 opa167x
+
+R89 clip upper 30k
+R80a upper 0 {1m+10k*(1-fold)}
+R80b lower 0 {1m+10k*fold}
+R88 stage2 lower 5.1k
+R10 upper mix 62k
+R3 lower mix 5.1k
+R5 mix out 200k
+C6 mix out 18p
+XIC2A 0 mix out opa167x
+.ends drive1

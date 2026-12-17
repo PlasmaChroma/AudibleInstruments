@@ -1,0 +1,45 @@
+# Blades reference workspace
+
+[SPICE baseline and reproduction instructions](spice/README.md) · [Drive transfer curves](reference/drive.svg)
+
+Run `python3 blades/analysis/drive.py` from the repository root with NumPy and ngspice installed. The regression checks run offline using only the tracked files.
+
+## Optional local reference library
+
+The local document links below and in the SPICE notes work after setup. From the repository root, use Python 3.9 or later with Beautiful Soup 4 (`beautifulsoup4`) and curl installed.
+
+```sh
+git submodule update --init eurorack
+python3 blades/fetch_references.py
+```
+
+The script copies the hardware files from the pinned submodule and downloads the documentation and vendor datasheets. Existing files are preserved. The three library directories are ignored by Git. Online documents may change over time.
+
+Start with the [six-sheet schematic](docs/blades_v40.pdf), [bill of materials](hardware_design/Blades.xlsx) and [full manual](docs/manual.html). The schematic uses drawn lettering, so use zoom for component labels. The workbook identifies the assembly as v4.0a.
+
+## Mutable Instruments documentation
+
+The HTML files are offline reading copies with local images and simplified styling. The PDFs are original downloads.
+
+| Local file | Source |
+| --- | --- |
+| [Schematic](docs/blades_v40.pdf) | [Open source page](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/open_source/) |
+| [Printed quick-start guide](docs/blades_quickstart.pdf) | [Original PDF](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/downloads/blades_quickstart.pdf) |
+| [Manual and diagrams](docs/manual.html) | [Online manual](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/manual/) |
+| [Specifications](docs/index.html) | [Module overview](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/) |
+| [Photos and description](docs/original_blurb.html) | [Original blurb](https://pichenettes.github.io/mutable-instruments-documentation/modules/blades/original_blurb/) |
+
+[Hardware design files](hardware_design/) come from the eurorack submodule at [8286830](https://github.com/pichenettes/eurorack/tree/82868308adc016b5fb9ca1acd2ed5cb698fac4cc/blades/hardware_design). They include the binary EAGLE schematic and board, panel artwork, mechanical drawing and parts list.
+
+## Component references
+
+- [V2164M/D quad VCA](datasheets/v2164.pdf) from [Electric Druid](https://electricdruid.net/wp-content/uploads/2015/07/V2164.pdf). Poppler warns about the PDF layer configuration. All ten pages rendered successfully.
+- [OPA1678 and OPA1679](datasheets/opa167x.pdf) from [Texas Instruments](https://www.ti.com/lit/ds/symlink/opa1679.pdf)
+- [TL074](datasheets/tl074.pdf) from [Texas Instruments](https://www.ti.com/lit/ds/symlink/tl074.pdf)
+- [LM4040](datasheets/lm4040.pdf) from [Texas Instruments](https://www.ti.com/lit/ds/symlink/lm4040.pdf)
+
+No separate factory calibration procedure was found. Keep any inferred trimmer settings distinct from measured values.
+
+## Attribution
+
+Émilie Gillet designed the original Blades hardware. The [upstream hardware license](https://github.com/pichenettes/eurorack/blob/82868308adc016b5fb9ca1acd2ed5cb698fac4cc/README.md#license) is [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The [drive circuit transcription](spice/subcircuits/drive.lib) adapts schematic sheet 1 for ngspice under the same license. It substitutes behavioral device models and omits protection, indication and downstream circuitry. See the [model notes](spice/README.md) for assumptions.

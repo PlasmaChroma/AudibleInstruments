@@ -1,0 +1,46 @@
+# Blades SPICE reference
+
+This first baseline covers [sheet 1](../docs/blades_v40.pdf) from J10 to IN_1 at IC2A pin 1, before the filter. It includes J3 switching, the drive servo, VCA, feedback limiter, both diode folders and the response mixer. It excludes the indicator, jack protection, downstream load, filters, routing and second channel. Results are nominal simulations at 27 °C. No hardware measurements have been used.
+
+![Drive transfer and detail around zero](../reference/drive.svg)
+
+## Reproduce
+
+Run from the blades directory with Python 3, NumPy and ngspice. Tested with NumPy 1.26.4 and ngspice 42. The script prefers a local executable under .work/ng/usr/bin and otherwise searches PATH. To recreate the local installation on Ubuntu 24.04, run `mkdir -p .work && (cd .work && apt-get download ngspice && dpkg-deb -x ngspice_*.deb ng)`. No system install is needed.
+
+```sh
+python3 analysis/drive.py
+```
+
+The runner creates temporary decks under .work, checks DC symmetry, normalization, mute, gain law, fold count, timestep convergence and the saved CSVs. To deliberately update the reference after a model change, run both commands below and review the differences.
+
+```sh
+python3 analysis/drive.py --write
+python3 analysis/plot.py
+```
+
+The [standalone deck](testbenches/drive.cir) defaults to full drive and folding. Running it from blades with ngspice -n -b writes transfer.dat and waveform.dat in the current directory. The Python runner isolates those files.
+
+## Test conditions
+
+Each [reference](../reference/) sweep covers −5 to +5 V in 5 mV steps. Columns follow the input, J3 tip, IC2B control output, IC2C clipped signal, IC6B and IC6A outputs, then IC2A. The sine file contains the mixer outputs for a 1 kHz, 5 V peak sine starting at zero, sampled every 2 µs for 4 ms including the endpoint. For spectral comparisons use the last two cycles excluding the endpoint (rows 1000 through 1999, zero-based). Time is in seconds and signals are in volts.
+
+| Case | R17 drive | R80 electrical fraction | J3 |
+| --- | ---: | ---: | --- |
+| minimum | 0 | 0 | open |
+| near_unity | 0.43 | 0 | open |
+| clip | 1 | 0 | open |
+| blend | 1 | 0.1 | open |
+| fold | 1 | 1 | open |
+| patched_zero | 0 | 0 | 0 V |
+| patched_2v | 0 | 0 | 2 V |
+
+R80 is an audio taper with its wiper grounded. The fraction specifies the resistance from the lower terminal to ground divided by 10 kΩ. The blend setting is illustrative. Its mechanical position remains unknown. R17 includes wiper loading. Open J3 sees approximately 2.27 V from R182 and R22 with the servo in regulation. The [manual](../docs/manual.html) describes this as 2 V. The 43% test approximates 11 o’clock and gives 0.990 V/V near zero at IN_1. Full folding changes slope near +50 mV and +315 mV with mirrored turns below zero.
+
+## Model assumptions and checks
+
+- [Drive netlist](subcircuits/drive.lib) uses schematic designators and nominal values from the [parts list](../hardware_design/Blades.xlsx). Supplies are represented by fixed headroom and ideal ±5 V references.
+- [V2164](../datasheets/v2164.pdf) uses virtual-ground current sensing, −33 mV/dB, 5 kΩ control loading and hard gain bounds of −100 to +20 dB. The IC4A control divider includes that load. Changing the assumed loading from 4.5 to 5.5 kΩ changes full-drive IC4D gain from 9.59 to 8.26. This is a sensitivity experiment, not a specified tolerance. Current overload, bandwidth, noise, feedthrough and mismatch are unmodeled. Large-signal gain and clipping need bench validation.
+- [OPA167x](../datasheets/opa167x.pdf) uses a single pole, 16 MHz gain bandwidth, approximate slew limiting and ideal output drive with ±11 V clipping. Recovery from saturation is unreliable, particularly with negative DRIVE CV. The present cases use static controls only.
+- The [device models](models/analog.lib) use provisional diode parameters. The Zener knee at low current and the 1N4148 forward curves directly influence fold positions. Validate those against measurements before treating them as hardware targets.
+- Reducing the maximum integration step from 50 to 25 ns changed the full-fold sine by at most 0.268 mV at the sampled points. This checks numerical stability for this stimulus only.
