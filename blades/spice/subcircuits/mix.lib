@@ -1,0 +1,86 @@
+* Blades v4.0 sheets 3 and 5, Emilie Gillet, CC BY-SA 3.0. See blades/README.md.
+* Nominal DC control servo shared by IC12D/C and IC4C/IC5B.
+* The TL074 routing stages use the same simplified op-amp as the OPA167x.
+.subckt crossservo sum neg ctrl params: ref=200k
+Rref neg bias {ref}
+Xbias bias sum ctrl v2164
+Xservo 0 sum buf opa167x
+Dclamp sum buf d4148
+Dout buf ctrl d4148
+Ccomp sum ctrl 220p
+.ends crossservo
+
+.subckt morph hp bp lp pos neg cv out params: knob=.5
+R127a pos pot {1m+10k*(1-knob)}
+R127b pot 0 {1m+10k*knob}
+R143 pot asum 100k
+R151 cv asum 100k
+R146 neg asum 200k
+R176 pot bsum 100k
+R160 cv bsum 100k
+R170 neg bsum 10meg
+Xa asum neg a crossservo
+Xb bsum neg b crossservo
+R118 bp inv 62k
+R111 lp inv 62k
+R116 inv mix 30k
+XIC14C 0 inv mix opa167x
+R104 mix bin 30k
+R98 bp ain 62k
+R96 hp ain 62k
+XIC12A ain bin a v2164
+XIC12B bin sum b v2164
+R173 lp sum 62k
+R153 sum out 120k
+C86 sum out 18p
+D41 sum d1 z5v1
+D44 d1 d2 z5v1
+D40 d3 d2 z5v1
+D38 out d3 z5v1
+XIC18A 0 sum out opa167x
+.ends morph
+
+* Routing normal measured at the switched input after R194.
+.subckt routing raw one two pos neg cv normal main params: knob=.5 trim1=1k trim2=1k
+* R179 at full positive, wiper current delivered into summing junction
+R186 cv sum 100k
+R128a neg pot {1m+10k*knob}
+R128b pot 0 {1m+10k*(1-knob)}
+R28 pos sum 3.9meg
+R29 pot sum 95.3k
+R16 sum topo 100k
+C14 sum topo 220p
+XIC3A 0 sum topo opa167x
+R42 topo ps 100k
+R43 topo qs 100k
+Xp ps neg p crossservo
+Xq qs neg q crossservo ref=100k
+R198 one t1 {trim1}
+R76 t1 a 30k
+R197 a minus1 62k
+R72 a minus1 62k
+XIC9A 0 a minus1 opa167x
+R78 raw u 30k
+R74 u minusraw 30k
+XIC9B 0 u minusraw opa167x
+R57 minusraw pin 62k
+R71 one pin 62k
+XIC4B pin mix p v2164
+R70 minus1 mix 62k
+R68 mix pre 62k
+C33 mix pre 18p
+XIC1A 0 mix pre opa167x
+R194 pre normal 1k
+R139 two t2 {trim2}
+R77 t2 b 30k
+R140 b minus2 62k
+R79 b minus2 62k
+XIC8B 0 b minus2 opa167x
+R46 minus1 qin 62k
+R44 two qin 62k
+XIC5C qin endmix q v2164
+R73 minus2 endmix 62k
+R69 endmix main 62k
+C32 endmix main 18p
+XIC8D 0 endmix main opa167x
+.ends routing

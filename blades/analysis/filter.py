@@ -18,8 +18,11 @@ def voltage(gain):
     return -.66 * np.log10(gain)
 
 
-def run(path, model, hz, gain, analysis):
+def run(path, model, hz, gain, analysis, *, source=None):
     deck = BENCH.split('ac dec')[0]
+    if source is not None:
+        deck = '\n'.join('Vin input 0 ' + source if line.startswith('Vin ') else line
+                         for line in deck.splitlines()) + '\n'
     deck = deck.replace('0.912', str(voltage(2 * np.pi * RC * hz)))
     deck = deck.replace('Vr res 0 0.8', f'Vr res 0 {voltage(gain)}')
     deck = deck.replace('spice/subcircuits/filter.lib', 'core.lib')

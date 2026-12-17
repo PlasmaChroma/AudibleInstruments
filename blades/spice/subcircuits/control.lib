@@ -1,0 +1,35 @@
+* Sheets 3 and 4. Emilie Gillet, CC BY-SA 3.0, see blades/README.md.
+* Zero FM, CV jacks driven by ideal sources. TL074 approximated with
+* the library's idealized op amp for low-frequency measurements.
+.subckt cutoff neg voct pre port params: knob=.5 trim=1275
+R86a neg w {1m+10k*knob}
+R86b w 0 {1m+10k*(1-knob)}
+R156 w sum 44.2k
+R161 voct sum 100k
+R147 sum pre 30k
+C90 sum pre 220p
+XIC19A 0 sum amp opa167x
+D32 amp pre d4148
+D34 sum amp d4148
+R196 pre port {trim}
+* Nominal control port impedance of the two frequency VCAs.
+R16A port 0 5k
+R16D port 0 5k
+.ends cutoff
+
+.subckt resonance neg cv port params: knob=.5
+R14a neg w {1m+10k*(1-knob)}
+R14b w 0 {1m+10k*knob}
+R155 w sum 100k
+* R178 fully clockwise with positive resonance modulation via inverter
+R185 cv inv 100k
+R167 inv buf 20k
+XIC19C 0 inv buf opa167x
+R164 buf sum 20k
+R148 sum port 20k
+C91 sum port 220p
+XIC19D 0 sum amp opa167x
+D29 amp port d4148
+D35 sum amp d4148
+R16B port 0 5k
+.ends resonance

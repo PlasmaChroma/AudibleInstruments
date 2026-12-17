@@ -21,8 +21,10 @@ The standalone tests compare seven static drive configurations with the [correct
 
 To regenerate the compiled table, complete [vendor model setup](../spice/README.md) and run `python3 blades/analysis/drive_table.py`. The script sweeps positive input at maximum drive, divides the curve into a fine linear grid and logarithmic tail, and stores the clipped and folded voltages. The runtime mirrors the negative half. R80 mixes the two outputs after shaping. The difference between input and clipped voltage also estimates feedback diode current for the implicit filter solver.
 
+See the [DSP validation report](validation.md) for the independent circuit comparisons, transient checks, alias measurements and current misses.
+
 ## Remaining approximations
 
-- Static SPICE checks cover the drive before filtering. They do not verify audio-rate aliasing, the complete control servo or op-amp overload recovery. The mixer pole is approximated by one low-pass stage.
-- The filter uses a trapezoidal solve of the two nominal integrators and a nonlinear feedback current derived from the drive limiter. The oscillation seed, rail limits and output limiter are provisional. The [first filter bench](../spice/README.md#filter-1-at-forced-control-voltages) shows a high-frequency discrepancy due to modeled Zener capacitance. Full-circuit validation including controls, routing and morph is pending.
+- The spectral check measures unwanted energy at MAIN. The complete control servo and physical op-amp overload recovery remain unverified. The mixer pole is approximated by one low-pass stage.
+- The filter uses a trapezoidal solve of the two nominal integrators and a nonlinear feedback current derived from the drive limiter. The oscillation seed, rail limits and output limiter are provisional. The [first filter bench](../spice/README.md#filter-1-at-forced-control-voltages) shows a high-frequency discrepancy due to modeled Zener capacitance. The two-channel patch bench includes routing and morph with forced filter controls. Pitch and resonance conditioning are checked separately.
 - R80/R81 assume 10% electrical travel at noon. Controls use idealized slopes and cancellation trims. The model uses nominal components without unit-to-unit drift. No measurements from physical hardware are available.

@@ -1,6 +1,6 @@
 # Blades reference workspace
 
-[Rack implementation and tests](tests/README.md) · [Engineering specification](spec/README.md) · [Blades panel and widget layout](panel/README.md)
+[Rack implementation and tests](tests/README.md) · [DSP validation results](tests/validation.md) · [Engineering specification](spec/README.md) · [Blades panel and widget layout](panel/README.md)
 
 [SPICE baseline and reproduction instructions](spice/README.md) · [Corrected Zener model](spice/README.md#corrected-zener-comparison) · [Vendor Zener comparison](spice/README.md#optional-vendor-zener-comparison) · [Drive transfer curves](reference/drive.svg)
 
