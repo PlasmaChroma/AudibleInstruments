@@ -9,6 +9,26 @@ int main() {
 	std::unique_ptr<engine::Module> m(modelBlades->createModule());
 	assert(m->inputs.size() == 13 && m->params.size() == 17);
 	assert(m->outputs.size() == 3 && m->lights.size() == 7);
+	auto checkQuality = [&](const char* expected) {
+		json_t* data = m->dataToJson();
+		const char* name = json_string_value(json_object_get(data, "quality"));
+		assert(name && std::string(name) == expected);
+		json_decref(data);
+	};
+	auto select = [&](const char* name) {
+		json_t* data = name ? json_pack("{s:s}", "quality", name) : json_object();
+		m->dataFromJson(data);
+		json_decref(data);
+	};
+	checkQuality("high");
+	select("balanced");
+	checkQuality("balanced");
+	select(nullptr);
+	checkQuality("high");
+	select("economy");
+	checkQuality("economy");
+	select("unknown");
+	checkQuality("high");
 	// All rotary controls start at noon, including bipolar attenuverters.
 	for (int i = 0; i < 16; ++i) {
 		auto* q = m->paramQuantities[i];
@@ -72,6 +92,37 @@ int main() {
 			++k;
 		}
 		run(1);
+	}
+	// Switch a running polyphonic patch and verify it returns to High.
+	for (float rate : {44100.f, 48000.f, 88200.f, 96000.f, 192000.f}) {
+		args.sampleRate = rate;
+		args.sampleTime = 1.f/rate;
+		m->onSampleRateChange({rate, args.sampleTime});
+		for (auto& param : m->paramQuantities)
+			m->params[param->paramId].setValue(param->defaultValue);
+		for (auto& input : m->inputs)
+			input.channels = 0;
+		m->inputs[0].channels = 16;
+		float initial = 0.f;
+		int index = 0;
+		for (auto name : {"high", "balanced", "economy", "high"}) {
+			select(name);
+			checkQuality(name);
+			double energy = 0.;
+			for (int i = 0; i < 2048; ++i) {
+				for (int c = 0; c < 16; ++c)
+					m->inputs[0].setVoltage(5.f*std::sin(.16f*i + c), c);
+				run(1);
+				if (i >= 1024)
+					energy += std::abs(m->outputs[2].getVoltage());
+			}
+			assert(energy > 1.);
+			if (!index)
+				initial = energy;
+			else if (rate < 176400.f && index < 3)
+				assert(std::abs(energy-initial) > .001);
+			++index;
+		}
 	}
 	// A rate change must discard the old audio and feedback history.
 	m->onSampleRateChange({96000.f, 1.f / 96000.f});

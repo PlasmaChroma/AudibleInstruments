@@ -38,7 +38,7 @@ int main() {
 		if (i)
 			warpError = std::max(warpError, std::abs(prewarp(a, scale2)/(std::sqrt(scale2)*std::tan(a/std::sqrt(scale2)))-1.));
 	}
-	for (double rate : {120000., 132300., 144000., 176400., 192000., 384000., 768000.}) {
+	for (double rate : {44100., 48000., 88200., 96000., 120000., 132300., 144000., 176400., 192000., 384000., 768000.}) {
 		auto grid = outputIndex.find(rate);
 		double k = 2./(1.+2.*rate*120e3*68e-12);
 		for (int i = 0; i <= 131072; ++i) {

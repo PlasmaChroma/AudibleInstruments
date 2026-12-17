@@ -23,11 +23,13 @@ struct Patch {
 	plugin::Model* model;
 	int audio, pitch;
 	bool economy;
+	const char* quality;
 };
 
 int main(int argc, char** argv) {
 	bool mono = argc == 2 && std::strcmp(argv[1], "--mono") == 0;
-	if (argc != 1 && !mono)
+	bool quality = argc == 2 && std::strcmp(argv[1], "--quality") == 0;
+	if (argc != 1 && !mono && !quality)
 		return 1;
 #ifdef __SSE__
 	_mm_setcsr(_mm_getcsr() | 0x8040);
@@ -36,10 +38,13 @@ int main(int argc, char** argv) {
 	contextSet(&ctx);
 	ctx.engine = new engine::Engine;
 	const Patch patches[] = {
-		{"Blades", modelBlades, 0, 2, false},
-		{"RipplesV2", modelRipplesV2, 0, 4, false},
-		{"RipplesTPT", modelRipplesV2, 0, 4, true},
-		{"Shelves", modelShelves, 12, 10, false},
+		{"Blades", modelBlades, 0, 2, false, nullptr},
+		{"High", modelBlades, 0, 2, false, "high"},
+		{"Balanced", modelBlades, 0, 2, false, "balanced"},
+		{"Economy", modelBlades, 0, 2, false, "economy"},
+		{"RipplesV2", modelRipplesV2, 0, 4, false, nullptr},
+		{"RipplesTPT", modelRipplesV2, 0, 4, true, nullptr},
+		{"Shelves", modelShelves, 12, 10, false, nullptr},
 	};
 	float wave[4096];
 	for (int i = 0; i < 4096; ++i)
@@ -50,11 +55,18 @@ int main(int argc, char** argv) {
 		if (ctx.engine->getSampleRate() != rate)
 			throw std::runtime_error("Wrong engine rate");
 		for (int mode : {0, 1, 2}) for (int voices : {1, 4, 8, 16}) for (auto p : patches) {
+			if (quality != (p.quality != nullptr))
+				continue;
 			if (mono && (voices != 1 || p.model != modelBlades))
 				continue;
 			if (mode == 2 && p.model != modelBlades)
 				continue;
 			std::unique_ptr<engine::Module> m(p.model->createModule());
+			if (p.quality) {
+				auto j = json_pack("{s:s}", "quality", p.quality);
+				m->dataFromJson(j);
+				json_decref(j);
+			}
 			if (p.economy) {
 				auto j = json_pack("{s:s}", "filterModel", "economy-tpt");
 				m->dataFromJson(j);

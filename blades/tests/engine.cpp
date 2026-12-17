@@ -223,7 +223,46 @@ void responseTests(double cutoff, int steps) {
 	}
 }
 
+void qualityTests() {
+	Engine e;
+	Frame f;
+	f.patched = true;
+	f.routing = .5;
+	for (auto& c : f.ch) {
+		c.pitch = 10.;
+		c.audio = .5;
+	}
+	for (int host : {44100, 48000, 88200, 96000, 176400, 192000}) {
+		for (auto quality : {Quality::High, Quality::Balanced, Quality::Economy}) {
+			e.init(host, quality);
+			double expected = host;
+			if (host <= 96000 && quality == Quality::High)
+				expected = host * (host <= 48000 ? 3 : 2);
+			if (host <= 96000 && quality == Quality::Balanced)
+				expected = host <= 48000 ? 2*host : 144000;
+			assert(e.rate == expected);
+			for (int n = 0; n < 4096; ++n) {
+				Output out = e.process(f);
+				if (e.conversion == Conversion::Fixed) {
+					int p = e.fixed.phase;
+					assert(p >= 0 && p < e.bank->step);
+					assert(((n+1)*e.bank->ticks+p) % e.bank->step == 0);
+				}
+				if (n >= 3584) {
+					assert(out.main > .9 && out.main < 1.);
+					assert(std::abs(out.out[0] - out.out[1]) < 1e-9);
+					assert(std::abs(out.main - out.out[0]) < 1e-9);
+				}
+			}
+		}
+	}
+	// Keep the original conversion for untested host rates.
+	for (int rate : {32000, 64000, 384000})
+		assert(conversionFor(rate, Quality::Economy) == Conversion::Normal);
+}
+
 int main() {
+	qualityTests();
 	onsetTests();
 	controlTests();
 	responseTests(1000., 1);

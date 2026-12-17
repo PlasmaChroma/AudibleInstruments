@@ -2,7 +2,23 @@
 
 [Module and panel wiring](../../src/Blades.cpp) · [Standalone engine](../../src/Blades/engine.hpp) · [Engineering targets](../spec/README.md) · [CPU and numerical benchmarks](performance.md)
 
-This implementation uses the corrected 27 °C drive reference and a nonlinear filter with a voltage-dependent charge model. Both channels share one set of component values. The engine runs the series path at the Shelves oversampling rate (3× at 44.1/48 kHz, 2× at 88.2/96 kHz, 1× at 176.4/192 kHz). Pitch, resonance, drive, mode and routing use interpolated controls at the oversampling rate. The core uses [one or two integration steps](performance.md#adaptive-integration) per internal sample, depending on cutoff and resonance. The SHIFT tooltip shows semitones relative to filter 1. Rack bypass connects each input to its individual output and IN 1 to MAIN.
+This implementation uses the corrected 27 °C drive reference and a nonlinear filter with a voltage-dependent charge model. Both channels share one set of component values. By default the engine runs the series path at the Shelves oversampling rate (3× at 44.1/48 kHz, 2× at 88.2/96 kHz, 1× at 176.4/192 kHz). Pitch, resonance, drive, mode and routing use interpolated controls at the oversampling rate. The core uses [one or two integration steps](performance.md#adaptive-integration) per internal sample, depending on cutoff and resonance. The SHIFT tooltip shows semitones relative to filter 1. Rack bypass connects each input to its individual output and IN 1 to MAIN.
+
+## Processing quality
+
+Right-click Blades and choose **Processing quality**. Rack saves the choice per module in the patch. New modules and patches without a recognized setting use High.
+
+| Rack rate | High | Balanced | Economy |
+| --- | --- | --- | --- |
+| 44.1 / 48 kHz | 3× | 2× | Native |
+| 88.2 / 96 kHz | 2× | 144 kHz | Native |
+| 176.4 / 192 kHz | Native | Native | Native |
+
+Other rates retain the original rate conversion. When switching between different processing paths, the module fades out for 2 ms, clears the filter history and fades back in for 2 ms. This restarts self-oscillation. Changes that use the same path leave the running filters alone.
+
+High gives the closest overall match to the circuit, particularly with fast CV and strong wavefolding. Balanced reduces CPU use with a modest increase in aliasing. Its 144 kHz path adds roughly 0.1 ms of delay compared with High. Economy is useful for large polyphonic patches. At 44.1 and 48 kHz expect more aliasing and larger changes in high-frequency response and audio-rate modulation. All presets keep the nonlinear drive and filter model.
+
+Pass `--quality` to the [Rack benchmark](benchmark.cpp) to [compare](../reference/cpu-quality.csv) all three presets at 48 and 96 kHz with 1, 4, 8 and 16 voices.
 
 ## Reproduce on Linux
 
