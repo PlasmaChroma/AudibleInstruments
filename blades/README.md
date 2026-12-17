@@ -17,6 +17,14 @@ python3 blades/fetch_references.py
 
 The script copies the hardware files from the pinned submodule and downloads the documentation and vendor datasheets. Existing files are preserved. The three library directories are ignored by Git. Online documents may change over time.
 
+The [source checksums](reference/sources.sha256) identify the exact schematic, quick-start guide, datasheets and hardware files used for the validation baseline. After fetching, run the following from the repository root.
+
+```sh
+(cd blades && sha256sum -c reference/sources.sha256)
+```
+
+If a checksum differs, compare revisions before updating the baseline. The offline HTML pages are generated locally and excluded from this check. The [drive script](analysis/drive.py) separately verifies the vendor Zener model.
+
 Start with the [six-sheet schematic](docs/blades_v40.pdf), [bill of materials](hardware_design/Blades.xlsx) and [full manual](docs/manual.html). The schematic uses drawn lettering, so use zoom for component labels. The workbook identifies the assembly as v4.0a.
 
 ## Mutable Instruments documentation
