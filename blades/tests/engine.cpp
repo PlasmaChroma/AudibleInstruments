@@ -38,13 +38,13 @@ void averageTests() {
 	for (double fold : {0., .1, 1.}) {
 		Drive d;
 		d.set(1., fold, 5./2.2);
-		double x = 0., previous = 0.;
+		double x = 0.;
 		for (double y : {.05, -.32, .32, 5., 5., 5.00000001, 20., -18., 0.}) {
 			double sum = 0.;
 			const int steps = 65536;
 			for (int i = 0; i < steps; ++i)
 				sum += d.process(x + (y-x)*(i+.5)/steps);
-			assert(std::abs(d.average(y, previous) - sum/steps) < 1e-5);
+			assert(std::abs(d.average(y) - sum/steps) < 1e-5);
 			x = y;
 		}
 	}
