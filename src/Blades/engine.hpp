@@ -11,6 +11,50 @@ inline double limit(double x, double lo, double hi) {
 	return std::max(lo, std::min(x, hi));
 }
 
+// Built when the plugin loads. All voices share these read-only tables.
+struct MathData {
+	double exponential[2049], power[770];
+	MathData() {
+		for (int i = 0; i <= 2048; ++i)
+			exponential[i] = std::exp2((i-1536)/32.);
+		for (int i = 0; i < 770; ++i)
+			power[i] = std::pow(i/256., 3.02);
+	}
+};
+
+static const MathData mathData;
+
+// Round to the nearest 1/32 octave, then evaluate exp(t) for |t| <= ln(2)/64.
+inline double fastExp2(double x) {
+	if (!(x >= -48. && x <= 16.))
+		return std::exp2(x);
+	double scaled = x * 32. + 1536.;
+	int i = int(scaled + .5);
+	double t = (scaled - i) * (.6931471805599453/32.);
+	return mathData.exponential[i] * (1. + t*(1. + t*(.5 + t*(1./6. + t/24.))));
+}
+
+inline double fastExp(double x) {
+	return fastExp2(x * 1.4426950408889634);
+}
+
+// Cubic interpolation of the drive servo law. Use libm where the
+// interpolation stencil crosses zero. The VCA caps gain at +20 dB.
+inline double driveGain(double x) {
+	if (!(x > 0.))
+		return 0.;
+	if (x >= 3.)
+		return 10.;
+	double pos = x * 256.;
+	int i = int(pos);
+	if (i == 0)
+		return std::pow(x, 3.02);
+	double t = pos - i;
+	const double* p = &mathData.power[i];
+	return std::min(10., p[0] + t*((p[1]-p[-1])*.5 + t*((p[-1]-2.*p[0]+p[1])*.5)
+		+ (t*t-1.)*(p[2]-3.*p[1]+3.*p[0]-p[-1])/6.));
+}
+
 struct CurvePoint {
 	double input, clip, fold;
 };
@@ -19,22 +63,6 @@ static constexpr CurvePoint curve[] = {
 #include "drive_table.inc"
 };
 static constexpr int last = sizeof(curve) / sizeof(curve[0]) - 1;
-
-// The input column represents current in units of 1 V / 30 kOhm.
-// Resolve the knee densely, with a coarser grid past the last fold.
-inline int interval(double x) {
-	if (x < 8.)
-		return int(x * 128.);
-	int lo = 1024, hi = last;
-	while (hi - lo > 1) {
-		int mid = (hi + lo) / 2;
-		if (curve[mid].input < x)
-			lo = mid;
-		else
-			hi = mid;
-	}
-	return lo;
-}
 
 // Approximate charge of the opposed junctions, normalized to 100 pF
 // at zero bias. The effective capacitance falls as the swing increases.
@@ -56,13 +84,50 @@ struct CurveData {
 			clip[i] = clip[i-1] + half * (a.clip + b.clip);
 			fold[i] = fold[i-1] + half * (a.fold + b.fold);
 		}
+		// The tail grid starts at 8 V. Its smallest step is over 1/16 V.
+		int tailIndex = 1024;
+		for (int j = 0; j < 120*16; ++j) {
+			while (curve[tailIndex+1].input <= 8.+j/16.)
+				++tailIndex;
+			tail[j] = tailIndex;
+		}
+		// Inverse segment estimates without junction capacitance. Compress
+		// k to put more rows near the small BP feedback coefficients.
+		for (int row = 0; row < rows; ++row) {
+			double k = .125*row/(rows-row);
+			int i = 0;
+			auto value = [k](int j) {
+				return curve[j].clip + k*(curve[j].input - curve[j].clip);
+			};
+			for (int col = 0; col <= 256; ++col) {
+				double x = col/32.;
+				while (i+1 < last && value(i+1) < x)
+					++i;
+				index[row][col] = i + std::min(1., (x-value(i))/(value(i+1)-value(i)));
+			}
+		}
+	}
+	unsigned short tail[120*16];
+	static constexpr int rows = 64;
+	float index[rows][257];
+	int predict(double x, double k) const {
+		double y = rows*k/(k+.125);
+		int row = int(y);
+		int col = std::min(255, int(x*32.));
+		double t = x*32.-col;
+		auto interp = [&](int r) {
+			return index[r][col] + t*(index[r][col+1]-index[r][col]);
+		};
+		double a = interp(row);
+		return std::min(last-1, int(a + (y-row)*(interp(row+1)-a)));
 	}
 };
 
 static const CurveData areas;
 
 struct Drive {
-	double clipWeight, foldWeight, gain;
+	double clipWeight = 0., foldWeight = 0., gain = 0.;
+	double previous = 0., area = 0., lastFold = -1.;
 
 	void set(double drive, double fold, double cv) {
 		// Loaded R17 wiper and IC4A servo. R27, R41 and the 5k control
@@ -75,17 +140,29 @@ struct Drive {
 	}
 
 	void setRatio(double ratio, double fold) {
-		gain = std::min(10., std::pow(std::max(0., ratio), 3.02));
+		gain = driveGain(ratio);
+		if (fold == lastFold)
+			return;
+		lastFold = fold;
 		// R80's wiper is grounded. fold is electrical travel.
 		double upper = 10. * (1. - fold);
 		double lower = 10. * fold;
 		clipWeight = 200. * upper / (30. * 62. + (30. + 62.) * upper);
 		foldWeight = 200. * lower / (5.1 * 5.1 + 10.2 * lower);
+		// Reweight both endpoints of the integral when the fold changes.
+		area = shape(previous, true);
 	}
 
 	double shape(double x, bool integral) const {
 		double mag = std::min(128., std::abs(x));
-		int i = interval(mag);
+		int i;
+		if (mag < 8.)
+			i = int(mag*128.);
+		else {
+			i = areas.tail[std::min(120*16-1, int((mag-8.)*16.))];
+			if (i+1 < last && curve[i+1].input <= mag)
+				++i;
+		}
 		const auto& a = curve[i];
 		const auto& b = curve[i + 1];
 		double dx = mag - a.input;
@@ -103,12 +180,14 @@ struct Drive {
 		return shape(input * gain, false);
 	}
 
-	double average(double input, double& previous) const {
+	double average(double input) {
 		double x = input * gain, old = previous;
 		previous = x;
+		double prior = area;
+		area = shape(x, true);
 		if (std::abs(x - old) < 1e-5)
 			return shape(.5 * (x + old), false);
-		return (shape(x, true) - shape(old, true)) / (x - old);
+		return (area - prior) / (x - old);
 	}
 };
 
@@ -165,18 +244,26 @@ inline double limiter(double u, double k, double cap = 0.) {
 		return curve[i].clip + cap * areas.junction[i] + k * (curve[i].input - curve[i].clip);
 	};
 	int lo = 0, hi = last;
-	// In the fine grid use the nonconducting solution as a first
-	// bracket. Check both ends before falling back to bisection.
-	if (x < 3.) {
+	// Predict only the interval. Check its boundaries using the original
+	// residual, then try the adjacent interval or bisect the remaining range.
+	if (x < 8. && k >= 0. && k <= 2.) {
 		double d = 1. + cap - .14*x;
-		int i = int(256.*x / (d + std::sqrt(d*d + .56*x)));
-		if (residual(i) > x)
-			hi = i;
-		else if (residual(i+1) < x)
-			lo = i+1;
-		else {
+		double pos = cap == 0. ? x : 2.*x/(d + std::sqrt(d*d + .56*x));
+		int i = areas.predict(pos, k);
+		double a = residual(i), b = residual(i+1);
+		if (x >= a && (x <= b || i == last-1)) {
 			lo = i;
 			hi = i+1;
+		}
+		else if (x < a) {
+			hi = i;
+			if (i > 0 && residual(i-1) <= x)
+				lo = i-1;
+		}
+		else {
+			lo = i+1;
+			if (lo < last && residual(lo+1) >= x)
+				hi = lo+1;
 		}
 	}
 	while (hi - lo > 1) {
@@ -190,10 +277,71 @@ inline double limiter(double u, double k, double cap = 0.) {
 	return std::copysign(curve[lo].clip + t * (curve[hi].clip - curve[lo].clip), u);
 }
 
+// The output feedback coefficient depends only on internal sample rate.
+// Directly index the enclosing segment for the common oversampling rates.
+inline double outputCoefficient(double rate) {
+	return 1. / (1. + 2. * rate * 120e3 * (18e-12 + 50e-12));
+}
+
+struct OutputIndex {
+	static constexpr int count = 5;
+	double rates[count] = {120000., 132300., 144000., 176400., 192000.};
+	unsigned short grid[count][4096];
+	OutputIndex() {
+		for (int r = 0; r < count; ++r) {
+			double k = 2. * outputCoefficient(rates[r]);
+			int i = 0;
+			for (int j = 0; j < 4096; ++j) {
+				while (i+1 < last && curve[i+1].clip + k*(curve[i+1].input-curve[i+1].clip) <= j/512.)
+					++i;
+				grid[r][j] = i;
+			}
+		}
+	}
+	const unsigned short* find(double rate) const {
+		for (int r = 0; r < count; ++r)
+			if (rates[r] == rate)
+				return grid[r];
+		return nullptr;
+	}
+};
+
+static const OutputIndex outputIndex;
+
+inline double outputLimiter(double u, double k, const unsigned short* grid) {
+	double x = std::abs(u);
+	if (x < 1.)
+		return u;
+	if (!grid || !(x < 8.))
+		return limiter(u, k);
+	int i = grid[int(512.*x)];
+	auto voltage = [k](int j) {
+		return curve[j].clip + k*(curve[j].input - curve[j].clip);
+	};
+	// At these rates adjacent segment voltages differ by more than
+	// 1/512 V, so a bucket can contain at most one breakpoint.
+	if (x > voltage(i+1))
+		++i;
+	double a = voltage(i);
+	double t = (x-a)/(voltage(i+1)-a);
+	return std::copysign(curve[i].clip + t*(curve[i+1].clip - curve[i].clip), u);
+}
+
+// scale * tan(a/scale) through degree 11 at normal oversampling rates.
+inline double prewarp(double a, double scale2) {
+	double t = a*a/scale2;
+	if (t > .11) {
+		double scale = std::sqrt(scale2);
+		return scale * std::tan(a/scale);
+	}
+	return a * (1. + t*(1./3. + t*(2./15. + t*(17./315. + t*(62./2835. + t*1382./155925.)))));
+}
+
 struct Filter {
 	double zBP = 0., zLP = 0., meanBP = 0., meanLP = 0.;
 	double g = 0., inv = 1., cap = 0., bp = 0.;
-	double outputState = 0., outputGain = 0., lastLP = 0., lastDelta = 0.;
+	const unsigned short* grid = nullptr;
+	double outputState = 0., outputGain = 0., outputRate = 0., lastLP = 0., lastDelta = 0.;
 	Morph mode;
 	bool oscillating = false;
 
@@ -204,17 +352,20 @@ struct Filter {
 		double next = omega * 30e3 * 100e-12;
 		zBP += (next - cap) * charge(bp);
 		cap = next;
-		double scale = std::sqrt(1. + .68 * cap);
-		g = scale * std::tan(.25 * omega / (scale * rate));
+		g = prewarp(.25*omega/rate, 1. + .68*cap);
 		// R142 returns twice the VCA gain. R122 adds positive feedback.
-		double damping = 2. * std::exp(-3.488765 * std::max(0., resonance)) - .1;
+		double damping = 2. * fastExp(-3.488765 * std::max(0., resonance)) - .1;
 		// First-order phase lag of IC14A/B/D at the BP crossing. The
 		// summing amp has noise gain 3.1, the integrators approach unity.
 		damping -= hz / 16e6 * (4.1 + .69/(1.+cap));
 		inv = 1. / (1. + g * (g + damping));
 		mode = Morph(morph, cv);
 		// R153 sees C86 in parallel with four 200 pF junctions in series.
-		outputGain = 1. / (1. + 2. * rate * 120e3 * (18e-12 + 50e-12));
+		if (rate != outputRate) {
+			outputRate = rate;
+			grid = outputIndex.find(rate);
+			outputGain = outputCoefficient(rate);
+		}
 		// Seed a silent oscillator once when it crosses into negative damping.
 		if (damping < 0. && !oscillating)
 			zBP += 1e-5;
@@ -248,8 +399,8 @@ struct Filter {
 		y = .5*(y + integrate(x));
 		meanBP = .5*(firstBP + bp);
 		meanLP = .5*(firstLP + lastLP);
-		double out = limiter(outputState + outputGain * (y * (60. / 62.) - outputState),
-			2. * outputGain);
+		double out = outputLimiter(outputState + outputGain * (y * (60. / 62.) - outputState),
+			2. * outputGain, grid);
 		outputState = 2. * out - outputState;
 		return 2. * out;
 	}
@@ -336,7 +487,7 @@ struct Servo {
 		if (target >= ceiling && inverse == 1./ceiling)
 			return ceiling;
 		double t = limit(target, -5., 10.);
-		double decay = std::exp(-step*t);
+		double decay = fastExp(-step*t);
 		inverse = limit(inverse*decay + (std::abs(t)<1e-8 ? step : (1.-decay)/t), 1./ceiling, 1e5);
 		return inverse == 1e5 ? 0. : 1./inverse;
 	}
@@ -363,14 +514,14 @@ struct Engine {
 	Servo raw, main;
 	double pitchAlpha = 0., resAlpha = 0., routeAlpha = 0., servoStep = 0.;
 	double oldPitch[2] = {}, oldRes[2] = {}, oldGain[2] = {}, oldFold[2] = {};
-	bool configured = false;
-	double driven[2] = {}, previous[2] = {};
+	bool configured = false, secondActive = false;
+	double driven[2] = {};
 	Filter filters[2];
 	shelves::UpsamplingAAFilter<double> up[2];
 	shelves::DownsamplingAAFilter<double> down[3];
 
 	void init(double sampleRate) {
-		configured = false;
+		configured = secondActive = false;
 		routing = Control{};
 		factor = shelves::OversamplingFactor(sampleRate);
 		rate = sampleRate * factor;
@@ -388,20 +539,24 @@ struct Engine {
 		for (int i = 0; i < 2; ++i) {
 			controls[i] = ChannelControls{};
 			filters[i] = Filter{};
-			driven[i] = previous[i] = 0.;
+			driven[i] = 0.;
+			drives[i] = Drive{};
 			up[i].Init(sampleRate);
 		}
 		for (auto& f : down)
 			f.Init(sampleRate);
 	}
 
-	double channel(int i, const Drive& drive, double x) {
-		driven[i] += driveAlpha * (drive.average(x, previous[i]) - driven[i]);
+	double channel(int i, Drive& drive, double x) {
+		driven[i] += driveAlpha * (drive.average(x) - driven[i]);
 		return filters[i].process(driven[i]);
 	}
 
 	Output process(const Frame& frame) {
 		Output output;
+		// An unused second jack needs no upsampling until the first input
+		// sample. Keep processing after that to preserve the filter history.
+		secondActive |= frame.ch[1].audio != 0.;
 		for (int i = 0; i < 2; ++i) {
 			const auto& c = frame.ch[i];
 			auto& ctl = controls[i];
@@ -421,7 +576,8 @@ struct Engine {
 				double gain = ctl.gain.process(ctl.drive.at(t), 2.*servoStep/3.02, !configured, 10.);
 				double fold = frame.ch[i].fold;
 				if (!configured || oldGain[i] != gain || oldFold[i] != fold) {
-					drives[i].setRatio(gain, (std::pow(81., fold)-1.)/80.);
+					double taper = configured && oldFold[i] == fold ? drives[i].lastFold : (std::pow(81., fold)-1.)/80.;
+					drives[i].setRatio(gain, taper);
 					oldGain[i] = gain;
 					oldFold[i] = fold;
 				}
@@ -431,7 +587,7 @@ struct Engine {
 				double pitch = ctl.cutoff.process(voltage, pitchAlpha, !configured);
 				double res = ctl.resonance.process(ctl.res.at(t), resAlpha, !configured);
 				if (!configured || pitch != oldPitch[i] || res != oldRes[i]) {
-					filters[i].set(std::exp2(limit(pitch, -4., 15.)), res, 0., rate);
+					filters[i].set(fastExp2(limit(pitch, -4., 15.)), res, 0., rate);
 					oldPitch[i] = pitch;
 					oldRes[i] = res;
 				}
@@ -441,7 +597,7 @@ struct Engine {
 			}
 			configured = true;
 			double x = up[0].Process(j == 0 ? frame.ch[0].audio * factor : 0.);
-			double y = up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.);
+			double y = secondActive ? up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.) : 0.;
 			double a = channel(0, drives[0], x);
 			if (!frame.patched)
 				y = (x + series * (a - x)) * (30. / 31.); // R194 into R34
