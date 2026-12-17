@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -24,7 +25,10 @@ struct Patch {
 	bool economy;
 };
 
-int main() {
+int main(int argc, char** argv) {
+	bool mono = argc == 2 && std::strcmp(argv[1], "--mono") == 0;
+	if (argc != 1 && !mono)
+		return 1;
 #ifdef __SSE__
 	_mm_setcsr(_mm_getcsr() | 0x8040);
 #endif
@@ -46,6 +50,8 @@ int main() {
 		if (ctx.engine->getSampleRate() != rate)
 			throw std::runtime_error("Wrong engine rate");
 		for (int mode : {0, 1, 2}) for (int voices : {1, 4, 8, 16}) for (auto p : patches) {
+			if (mono && (voices != 1 || p.model != modelBlades))
+				continue;
 			if (mode == 2 && p.model != modelBlades)
 				continue;
 			std::unique_ptr<engine::Module> m(p.model->createModule());

@@ -49,7 +49,7 @@ The loaded R87 wiper and the R54 reference predict a **+3.42 semitone offset** w
 
 Finite op-amp bandwidth shifts the zero-damping boundary. The DSP uses a first-order expansion at the BP phase crossing, with r = nominal frequency / 16 MHz and c = 2π f × 30 kΩ × 100 pF. The LP return through the summing amplifier and integrator contributes −(3.1 + 1) r. The BP integrator and 0.1 feedback contribute −(1 − 0.1 × 3.1) r / (1 + c). This approximation targets the nominal small-signal boundary. It does not simulate a full op-amp.
 
-The filter takes two half steps at each internal sample and averages the results to resolve peaks near limiting. The standalone test bisects the DSP boundary and checks actual decay or growth with a 2 mV pulse at ±3 mV around each [SPICE threshold](../reference/onset.csv). Over six pitches and four internal rates the largest boundary error fell from about 15.2 mV to 0.691 mV. The [op-amp sensitivity experiment](validation.md#onset-and-model-sensitivity) limits confidence at high frequencies.
+Near self-oscillation the filter takes two half steps at each internal sample and averages the results to resolve peaks near limiting. The standalone test bisects the DSP boundary and checks actual decay or growth with a 2 mV pulse at ±3 mV around each [SPICE threshold](../reference/onset.csv). Over six pitches and four internal rates the largest boundary error fell from about 15.2 mV to 0.691 mV. The [op-amp sensitivity experiment](validation.md#onset-and-model-sensitivity) limits confidence at high frequencies.
 
 ## Tolerances and recovery
 

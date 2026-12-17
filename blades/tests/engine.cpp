@@ -181,14 +181,15 @@ void routingTests() {
 
 // Complex response of the linearized filter in spec/04-filter-core.md.
 // Use coherent bins and the bilinear frequency mapping at the internal rate.
-void responseTests() {
+void responseTests(double cutoff, int steps) {
 	using Complex = std::complex<double>;
 	const double rate = 144000., pi = std::acos(-1.);
 	// Analytic loaded servo coefficients for each knob setting.
 	for (double mode : {0., .25, .5, .75, 1.}) {
 		for (double hz : {250., 1000., 4000.}) {
 			Filter filter;
-			filter.set(1000., .45, mode, rate);
+			filter.set(cutoff, .45, mode, rate);
+			assert(filter.single == (steps == 1));
 			Complex measured{};
 			for (int n = 0; n < 1152 * 4; ++n) {
 				double phase = 2. * pi * hz * n / rate;
@@ -197,14 +198,14 @@ void responseTests() {
 					measured += std::polar(1., -phase) * y;
 			}
 			measured *= 2. / (1e-6 * 1152.);
-			double cap = 2*pi*1000.*30e3*100e-12;
+			double cap = 2*pi*cutoff*30e3*100e-12;
 			double scale = std::sqrt(1. + .68*cap);
 			double feedback = 2. * std::pow(10., -.45 / .66);
-			double lag = 1000./16e6 * (4.1 + .69/(1.+cap));
+			double lag = cutoff/16e6 * (4.1 + .69/(1.+cap));
 			double w = 100.*mode / (50. + 10.*mode*(1.-mode));
 			double c = limit(w-.02, 0., 1.), a = limit(w-1., 0., 1.);
 			auto response = [&](double angle) {
-				Complex s(0., std::tan(angle/2.) / (scale*std::tan(pi*1000./(2.*scale*rate))));
+				Complex s(0., std::tan(angle/2.) / (scale*std::tan(pi*cutoff/(steps*scale*rate))));
 				Complex den = (1.+cap)*s*s + s*(feedback - .1 - lag) + 1.;
 				Complex lo = 1. / den, band = s / den, high = 1. - lo + .1*band;
 				Complex diff = 1. - std::polar(1., -angle);
@@ -213,8 +214,8 @@ void responseTests() {
 			};
 			// Holding the input and averaging the two half steps includes
 			// a weighted image from the upper half of the solver band.
-			double angle = pi*hz/rate;
-			double weight = .5*(1.+std::cos(angle));
+			double angle = 2.*pi*hz/(rate*steps);
+			double weight = steps == 1 ? 1. : .5*(1.+std::cos(angle));
 			Complex expected = weight*response(angle) + (1.-weight)*response(angle+pi);
 			expected /= Complex(1., 2.*rate*120e3*68e-12*std::tan(pi*hz/rate));
 			assert(std::abs(measured - expected) < 1e-5);
@@ -225,7 +226,8 @@ void responseTests() {
 int main() {
 	onsetTests();
 	controlTests();
-	responseTests();
+	responseTests(1000., 1);
+	responseTests(4000., 2);
 	driveTests();
 	averageTests();
 	routingTests();

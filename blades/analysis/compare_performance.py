@@ -15,7 +15,7 @@ def compile_probe(path, baseline):
         for name in ('Blades/engine.hpp', 'Blades/drive_table.inc', 'Shelves/aafilter.hpp', 'Shelves/sos.hpp'):
             out = path/'src'/name
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_bytes(subprocess.check_output(['git', 'show', 'b96abad:src/'+name], cwd=ROOT))
+            out.write_bytes(subprocess.check_output(['git', 'show', baseline+':src/'+name], cwd=ROOT))
         source = path/'probe.cpp'
         source.write_text(probe.read_text().replace('../../src/', 'src/'))
         probe = source
@@ -23,7 +23,7 @@ def compile_probe(path, baseline):
                     probe, '-o', path/'probe'], check=True)
 
 
-def compare(before, after, rate):
+def compare(original, before, after, rate):
     t = np.arange(rate)/rate
 
     def sine(hz):
@@ -41,20 +41,41 @@ def compare(before, after, rate):
     f[:, 12] = .5+.5*sine(541)
     f[:, 13] = sine(3)>0
     f[:, 6] = 5*sine(523)*f[:, 13]
-    a = render(before, f, rate)
-    b = render(after, f, rate)
-    peak = np.max(abs(a-b))
-    relative = db(np.linalg.norm(a-b)/np.linalg.norm(a))
-    print(f'{rate} Hz   peak difference {peak:.4g} V   relative RMS {relative:.2f} dB')
-    if peak > 1e-7:
-        raise ValueError('Audio difference exceeded 0.1 microvolt')
+    def check(label, ref, test, volts, rms_db):
+        peak = np.max(abs(ref-test))
+        relative = db(np.linalg.norm(ref-test)/np.linalg.norm(ref))
+        print(f'{rate} Hz {label}   peak difference {peak:.4g} V   relative RMS {relative:.2f} dB')
+        if peak > volts or relative > rms_db:
+            raise ValueError(f'{label} exceeded {volts} V peak or {rms_db} dB relative RMS')
+
+    fixed = render(before, f, rate)
+    check('fast math', render(original, f, rate), fixed, 1e-7, -130)
+    check('modulation', fixed, render(after, f, rate), .03, -72)
+
+    f = signal(rate)
+    f[:, 0] = 5*(sine(440)+.3*sine(3101))
+    f[:, 12] = .5
+    internal = rate * {44100: 3, 48000: 3, 88200: 2, 96000: 2, 192000: 1}[rate]
+    for label, cutoff, resonance, volts, rms_db in [
+        ('steady', 379, .488, .001, -90),
+        ('cutoff crossing', internal/96*(1+.02*sine(733)), .65, .006, -68),
+        ('resonance crossing', 1200, .75+.02*sine(541), .006, -68),
+        ('high resonance', 440, .9, 1e-7, -130),
+    ]:
+        for i in (0, 6):
+            f[:, i+1] = cutoff
+            f[:, i+2] = resonance
+            f[:, i+3:i+6] = .5
+        check(label, render(before, f, rate), render(after, f, rate), volts, rms_db)
 
 
 if __name__ == '__main__':
     WORK.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=WORK) as folder:
         before, after = Path(folder)/'before', Path(folder)/'after'
-        compile_probe(before, True)
-        compile_probe(after, False)
+        original = Path(folder)/'original'
+        compile_probe(original, 'b96abad')
+        compile_probe(before, 'b5927de')
+        compile_probe(after, None)
         for rate in RATES:
-            compare(before, after, rate)
+            compare(original, before, after, rate)

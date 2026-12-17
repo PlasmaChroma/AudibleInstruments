@@ -2,7 +2,24 @@
 
 The [benchmark](benchmark.cpp) loads the built plugin through a headless Rack SDK host. Raw timings for [the original at b96abad](../reference/cpu-before.csv) and [the optimized engine](../reference/cpu-after.csv) include minimum, median and maximum batch times as percentages of one thread's real-time budget. A result of 100% means processing one second of audio took one second. Each Blades voice includes two complete filter paths.
 
-## Results
+## Adaptive integration
+
+The [mono measurements](../reference/cpu-mono.csv) compare the fixed two-step engine at b5927de with adaptive integration. Run the benchmark with `--mono` to repeat these six cases. Values are median percentages of one thread's real-time budget.
+
+| Rate | Patch | Fixed | Adaptive | Time saved |
+| --- | --- | ---: | ---: | ---: |
+| 48 kHz | Default | 4.39% | 3.36% | 24% |
+| 48 kHz | Pitch | 4.60% | 3.58% | 22% |
+| 48 kHz | All CV | 4.96% | 4.39% | 12% |
+| 96 kHz | Default | 5.13% | 3.54% | 31% |
+| 96 kHz | Pitch | 6.08% | 4.77% | 22% |
+| 96 kHz | All CV | 6.62% | 5.72% | 14% |
+
+Each filter uses one full trapezoidal step when its cutoff period spans at least 96 internal samples and the resonance control voltage is below 0.75 V. This saves one nonlinear feedback solve. At 48 kHz the cutoff boundary is 1.5 kHz. Above either limit the original two half steps retain resolution near limiting and self-oscillation. The oversampling rate stays fixed. Every voice uses the same rule, so adding cables or voices does not change solver selection for existing voices.
+
+The [audio comparison](../analysis/compare_performance.py) measures the difference across all three outputs at five rates from 44.1 to 192 kHz. Against b5927de the largest relative RMS errors were −97.0 dB for a steady 379 Hz cutoff, −76.4 dB for the modulated patch, −71.2 dB while crossing the cutoff boundary at 733 Hz and −77.0 dB while crossing the resonance boundary at 541 Hz. The largest instantaneous difference was 20.7 mV in the modulated patch. These are measured differences for specific patches. They do not establish audibility or a universal error bound.
+
+## Earlier fixed-step results
 
 Default knobs, 48 kHz. Other modules use the same build as optimized Blades.
 
@@ -49,4 +66,4 @@ python3 blades/analysis/modulation.py --reuse
 python3 blades/analysis/validate.py --strict
 ```
 
-The [numerical sweep](math.cpp) measured maximum relative errors of 1.25 × 10⁻¹² for exp2 and 6.42 × 10⁻⁹ for prewarping. Maximum absolute errors were 1.15 × 10⁻¹⁰ for drive gain and 1.78 × 10⁻¹⁵ V for limiter interpolation with the release math flags. The separate [audio comparison](../analysis/compare_performance.py) builds both engines and drives a one-second modulated two-tone patch, including input switching, at five host rates. The largest sample difference across all three outputs was 1.27 × 10⁻¹⁰ V. These bounds describe the tested inputs. Free-running oscillators can accumulate phase differences over time.
+The [numerical sweep](math.cpp) measured maximum relative errors of 1.25 × 10⁻¹² for exp2 and 6.42 × 10⁻⁹ for prewarping. Maximum absolute errors were 1.15 × 10⁻¹⁰ for drive gain and 1.78 × 10⁻¹⁵ V for limiter interpolation with the release math flags. The separate [audio comparison](../analysis/compare_performance.py) compares b96abad and b5927de and drives a one-second modulated two-tone patch, including input switching, at five host rates. The largest sample difference across all three outputs was 1.27 × 10⁻¹⁰ V. These bounds describe the tested inputs. Free-running oscillators can accumulate phase differences over time.
