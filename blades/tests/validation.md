@@ -54,3 +54,32 @@ The strict run passed all 698 checks with limits. Another 188 rows are diagnosti
 - The maximum 1 kHz phase and delay differences are 26.6° and 74.4 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.58 dB. The largest THD difference is 31.84 dB at 0.1 V in single mode where the reference is below −120 dB.
 - Pitch comparisons use matched control voltages. At nominal 440 and 880 Hz, the reference oscillates at 438.42 and 874.36 Hz and DSP at 438.51 and 874.58 Hz. The trimmed voltage ratio by itself does not guarantee concert tuning. The assumed loaded frequency pot gives 590 Hz at noon versus 379 Hz from the published range. The largest knob mapping difference is 37.1%.
 - Further independent checks include coupled SHIFT and FM conditioning, near-onset behavior, component sensitivity, modulated control dynamics and additional unseen patches. No listening or physical hardware comparison is included.
+
+## CV dynamics and oscillation onset
+
+Run `python3 blades/analysis/dynamics.py` from the repository root with the same ngspice and corrected Zener setup. Results go to `blades/.work/` by default. Use `--write` to refresh both tracked tables. This additional bench examines the analog model independently of the DSP regression tests.
+
+### Control response
+
+The [CV sweep](../reference/cv-response.csv) linearizes the control circuits around 0 V external modulation at five physical knob positions. The drive jack is patched, replacing its normal bias. Resonance and routing attenuverters are fully positive. Pitch uses the dedicated V/oct input with nominal octave trim. Mode uses the active servo on each side of the transition. The IN 2 normal is omitted when its servo is saturated below noon.
+
+The signed port slope describes control voltage per input volt at 1 Hz. Magnitude and phase are relative to that complex slope at each position. The corner is the first −3.01 dB crossing on a 100-point-per-decade sweep. Measurements are at the VCA controls, before the audio path and host resampling.
+
+| Path | Corner range | Phase at 5 kHz with knob at noon |
+| --- | --- | --- |
+| V/oct | 23.9–24.0 kHz | −11.8° |
+| Resonance | 35.7–35.9 kHz | −8.0° |
+| Drive | 7.9–57.7 kHz | −8.9° |
+| Mode | 13.8–57.1 kHz | −5.1° |
+| MAIN routing | 5.9–7.2 kHz | −39.4° |
+| IN 2 normal | 5.9–7.1 kHz | −39.6° |
+
+R16 and C14 alone predict a 7.23 kHz pole. The servo adds further phase lag that depends on its operating point. At noon the modeled MAIN path attenuates 5 kHz CV by 1.73 dB. The current engine applies the routing equation immediately at each host frame. A useful next comparison would measure audio sidebands under finite-depth modulation. Linearized bandwidth alone cannot predict a sweep through servo saturation. The simplified op-amp and VCA models also limit bandwidth accuracy.
+
+### Onset and model sensitivity
+
+The [onset sweep](../reference/onset.csv) locates zero damping from the real part of inverse BP transfer at its phase crossing, interpolating between resonance cell gains 0.04 and 0.06. Doubling the AC grid from 301 to 601 points checks the extracted threshold. The knob columns use the loaded R14 equation at zero external CV. The DSP damping equation predicts a fixed 86.85% threshold.
+
+At each of six cutoff settings, a 2 mV pulse excites the circuit with the resonance port 3 mV below and above the predicted boundary. Fit log positive peak voltage against nominal cycle count after discarding five cycles. The negative and positive slopes confirm decay and growth respectively. Halving the maximum step from 1/96 to 1/192 of a nominal cycle changes each slope by less than 1%.
+
+At 18 kHz the nominal onset is 0.8435 V (85.40% knob). Halving or doubling the modeled op-amp gain-bandwidth product by changing its pole capacitor in a temporary AC deck moves onset to 0.8290 or 0.8510 V. These hypothetical changes test model dependence. They do not describe a device tolerance distribution. At 100 Hz the corresponding range is only 0.85851–0.85864 V. Preserve this distinction when considering a frequency-dependent damping correction.
