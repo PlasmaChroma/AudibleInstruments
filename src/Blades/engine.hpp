@@ -67,7 +67,14 @@ struct Drive {
 	void set(double drive, double fold, double cv) {
 		// Loaded R17 wiper and IC4A servo. R27, R41 and the 5k control
 		// input make the signal cell see 3.02 times the servo voltage.
-		double ratio = 100. * drive / (62. + 10. * drive * (1. - drive)) + cv / 5. - .01;
+		setRatio(request(drive, cv), fold);
+	}
+
+	static double request(double drive, double cv) {
+		return 100. * drive / (62. + 10. * drive * (1. - drive)) + cv / 5. - .01;
+	}
+
+	void setRatio(double ratio, double fold) {
 		gain = std::min(10., std::pow(std::max(0., ratio), 3.02));
 		// R80's wiper is grounded. fold is electrical travel.
 		double upper = 10. * (1. - fold);
@@ -113,9 +120,15 @@ inline double resonancePort(double knob, double cv) {
 struct Morph {
 	double low, band, high;
 	Morph(double knob = 0., double cv = 0.) {
-		double w = 2. * (knob / (1. + .2 * knob * (1. - knob)) + .2 * cv);
+		double w = request(knob, cv);
 		double a = limit(w - 1., 0., 1.);
 		double c = limit(w - .02, 0., 1.);
+		set(a, c);
+	}
+	static double request(double knob, double cv) {
+		return 2. * (knob / (1. + .2 * knob * (1. - knob)) + .2 * cv);
+	}
+	void set(double a, double c) {
 		low = 1. - c;
 		band = c * (1. - a);
 		high = c * a;
@@ -125,11 +138,14 @@ struct Morph {
 struct Routing {
 	double mix, series;
 	Routing(double knob, double cv = 0.) {
-		// R128 into R29 with offset from R28. Servo references differ by 2x.
-		double q = (1. - knob) * 100. / (95.3 + 10. * knob * (1. - knob))
-			- 100. / 3900. - .2 * cv;
+		double q = request(knob, cv);
 		mix = 1. - limit(q, 0., 1.);
 		series = 1. - limit(2. * q, 0., 1.);
+	}
+	static double request(double knob, double cv) {
+		// R128 into R29 with offset from R28. Servo references differ by 2x.
+		return (1. - knob) * 100. / (95.3 + 10. * knob * (1. - knob))
+			- 100. / 3900. - .2 * cv;
 	}
 };
 
@@ -149,6 +165,20 @@ inline double limiter(double u, double k, double cap = 0.) {
 		return curve[i].clip + cap * areas.junction[i] + k * (curve[i].input - curve[i].clip);
 	};
 	int lo = 0, hi = last;
+	// In the fine grid use the nonconducting solution as a first
+	// bracket. Check both ends before falling back to bisection.
+	if (x < 3.) {
+		double d = 1. + cap - .14*x;
+		int i = int(256.*x / (d + std::sqrt(d*d + .56*x)));
+		if (residual(i) > x)
+			hi = i;
+		else if (residual(i+1) < x)
+			lo = i+1;
+		else {
+			lo = i;
+			hi = i+1;
+		}
+	}
 	while (hi - lo > 1) {
 		int mid = (lo + hi) / 2;
 		if (residual(mid) < x)
@@ -161,22 +191,26 @@ inline double limiter(double u, double k, double cap = 0.) {
 }
 
 struct Filter {
-	double zBP = 0., zLP = 0.;
+	double zBP = 0., zLP = 0., meanBP = 0., meanLP = 0.;
 	double g = 0., inv = 1., cap = 0., bp = 0.;
 	double outputState = 0., outputGain = 0., lastLP = 0., lastDelta = 0.;
 	Morph mode;
 	bool oscillating = false;
 
 	void set(double hz, double resonance, double morph, double rate, double cv = 0.) {
-		double omega = 2. * 3.141592653589793 * limit(hz, .1, std::min(24114., rate * .42));
+		hz = limit(hz, .1, std::min(24114., rate * .42));
+		double omega = 2. * 3.141592653589793 * hz;
 		// D21/D24 shunt the BP input. Preserve voltage across tuning changes.
 		double next = omega * 30e3 * 100e-12;
 		zBP += (next - cap) * charge(bp);
 		cap = next;
 		double scale = std::sqrt(1. + .68 * cap);
-		g = scale * std::tan(.5 * omega / (scale * rate));
+		g = scale * std::tan(.25 * omega / (scale * rate));
 		// R142 returns twice the VCA gain. R122 adds positive feedback.
 		double damping = 2. * std::exp(-3.488765 * std::max(0., resonance)) - .1;
+		// First-order phase lag of IC14A/B/D at the BP crossing. The
+		// summing amp has noise gain 3.1, the integrators approach unity.
+		damping -= hz / 16e6 * (4.1 + .69/(1.+cap));
 		inv = 1. / (1. + g * (g + damping));
 		mode = Morph(morph, cv);
 		// R153 sees C86 in parallel with four 200 pF junctions in series.
@@ -187,7 +221,7 @@ struct Filter {
 		oscillating = damping < 0.;
 	}
 
-	double process(double x) {
+	double integrate(double x) {
 		// Trapezoidal BP and LP integrators, with D21/D24 at the BP cell input.
 		bp = limiter((zBP + g * (x + zLP)) * inv, g * inv, cap * inv);
 		double lp = limit(zLP - g * bp, -11., 11.);
@@ -203,6 +237,17 @@ struct Filter {
 		lastLP = lp;
 		lastDelta = delta;
 		double y = -mode.low * low + mode.band * bp - mode.high * hp;
+		return y;
+	}
+
+	double process(double x) {
+		// Two half steps resolve the BP limiter near self-oscillation.
+		// Hold the drive voltage and average both taps before decimation.
+		double y = integrate(x);
+		double firstBP = bp, firstLP = lastLP;
+		y = .5*(y + integrate(x));
+		meanBP = .5*(firstBP + bp);
+		meanLP = .5*(firstLP + lastLP);
 		double out = limiter(outputState + outputGain * (y * (60. / 62.) - outputState),
 			2. * outputGain);
 		outputState = 2. * out - outputState;
@@ -233,11 +278,91 @@ struct Output {
 	double level[2] = {};
 };
 
+// Interpolate the host control stream before the internal circuit solve.
+// Six equally spaced samples, evaluated between the two central taps.
+struct Control {
+	double x[6] = {};
+	int pending = 0;
+
+	void push(double value, bool first) {
+		if (first) {
+			for (auto& sample : x)
+				sample = value;
+			pending = 0;
+			return;
+		}
+		if (x[5] != value)
+			pending = 6;
+		if (pending) {
+			for (int i = 0; i < 5; ++i)
+				x[i] = x[i+1];
+			x[5] = value;
+			--pending;
+		}
+	}
+
+	double at(double t) const {
+		if (!pending)
+			return x[5];
+		double a = (t+2.)*(t+1.), b = t*(t-1.), c = (t-2.)*(t-3.);
+		return b*c*((t+2.)*x[1]/24. - (t+1.)*x[0]/120.)
+			+ a*c*(t*x[3] - (t-1.)*x[2])/12.
+			+ a*b*((t-2.)*x[5]/120. - (t-3.)*x[4]/24.);
+	}
+};
+
+struct Pole {
+	double state = 0.;
+	double process(double x, double coefficient, bool first) {
+		if (first || std::abs(x-state) < 1e-12)
+			return state = x;
+		double out = state + coefficient * (x-state);
+		state = 2.*out - state;
+		return out;
+	}
+};
+
+// For control voltage v and gain g = exp(-k*v), C dv/dt = Iref*(g-target).
+// The reciprocal gain then obeys a linear ODE over each constant-input step.
+struct Servo {
+	double inverse = 1.;
+	double process(double target, double step, bool first, double ceiling = 1.) {
+		if (first || std::abs(target*inverse - 1.) < 1e-10) {
+			inverse = 1. / limit(target, 1e-5, ceiling);
+			return limit(target, 0., ceiling);
+		}
+		if (target <= 0. && inverse == 1e5)
+			return 0.;
+		if (target >= ceiling && inverse == 1./ceiling)
+			return ceiling;
+		double t = limit(target, -5., 10.);
+		double decay = std::exp(-step*t);
+		inverse = limit(inverse*decay + (std::abs(t)<1e-8 ? step : (1.-decay)/t), 1./ceiling, 1e5);
+		return inverse == 1e5 ? 0. : 1./inverse;
+	}
+};
+
+inline double fmAmount(double amount) {
+	// 10k attenuverter between two virtual grounds, fed through 100k.
+	return amount / (1. + .025*(1. - amount*amount));
+}
+
+struct ChannelControls {
+	Control pitch, res, mode, drive;
+	Pole cutoff, resonance;
+	Servo a, c, gain;
+};
+
 struct Engine {
 	int factor = 1;
 	double rate = 0., driveAlpha = 0.;
 	Drive drives[2];
-	Channel cached[2];
+	ChannelControls controls[2];
+	Control routing;
+	Pole topology;
+	Servo raw, main;
+	double pitchAlpha = 0., resAlpha = 0., routeAlpha = 0., servoStep = 0.;
+	double oldPitch[2] = {}, oldRes[2] = {}, oldGain[2] = {}, oldFold[2] = {};
 	bool configured = false;
 	double driven[2] = {}, previous[2] = {};
 	Filter filters[2];
@@ -246,8 +371,13 @@ struct Engine {
 
 	void init(double sampleRate) {
 		configured = false;
+		routing = Control{};
 		factor = shelves::OversamplingFactor(sampleRate);
 		rate = sampleRate * factor;
+		pitchAlpha = 1. / (1. + 2.*rate*30e3*220e-12);
+		resAlpha = 1. / (1. + 2.*rate*20e3*220e-12);
+		routeAlpha = 1. / (1. + 2.*rate*100e3*220e-12);
+		servoStep = 3.488765 * 25e-6 / (rate * 220e-12);
 		// Match the low-frequency magnitude curvature of R24 with C12
 		// and D4/D5, followed by R5 with C6. The interval average
 		// already contributes 1/4 sample squared in the linear region.
@@ -256,6 +386,7 @@ struct Engine {
 		double variance = rate * rate * (clipRC*clipRC + mixRC*mixRC);
 		driveAlpha = std::min(1., 1. / (.5 + std::sqrt(variance)));
 		for (int i = 0; i < 2; ++i) {
+			controls[i] = ChannelControls{};
 			filters[i] = Filter{};
 			driven[i] = previous[i] = 0.;
 			up[i].Init(sampleRate);
@@ -273,33 +404,51 @@ struct Engine {
 		Output output;
 		for (int i = 0; i < 2; ++i) {
 			const auto& c = frame.ch[i];
-			auto& old = cached[i];
-			if (!configured || c.drive != old.drive || c.fold != old.fold || c.driveCV != old.driveCV) {
-				// Approximate the 10k audio taper with 10% resistance at noon.
-				double fold = (std::pow(81., c.fold) - 1.) / 80.;
-				drives[i].set(c.drive, fold, c.driveCV);
-			}
-			double pitch = c.pitch;
-			if (i == 1 && frame.shift)
-				pitch += frame.ch[0].pitch - .5 * std::log2(8. * 18000.);
-			if (!configured || pitch != old.pitch || c.resonance != old.resonance
-					|| c.mode != old.mode || c.modeCV != old.modeCV)
-				filters[i].set(std::exp2(limit(pitch, -4., 15.)), c.resonance, c.mode, rate, c.modeCV);
-			old = c;
-			old.pitch = pitch;
+			auto& ctl = controls[i];
+			ctl.drive.push(Drive::request(c.drive, c.driveCV), !configured);
+			ctl.pitch.push(c.pitch, !configured);
+			ctl.res.push(c.resonance, !configured);
+			ctl.mode.push(Morph::request(c.mode, c.modeCV), !configured);
 		}
-		configured = true;
-		Routing route(frame.routing, frame.routingCV);
+		routing.push(Routing::request(frame.routing, frame.routingCV), !configured);
 		for (int j = 0; j < factor; ++j) {
+			double t = double(j)/factor;
+			double q = topology.process(routing.at(t), routeAlpha, !configured);
+			double mix = 1. - main.process(q, 2.*servoStep, !configured);
+			double series = 1. - raw.process(2.*q, servoStep, !configured);
+			for (int i = 0; i < 2; ++i) {
+				auto& ctl = controls[i];
+				double gain = ctl.gain.process(ctl.drive.at(t), 2.*servoStep/3.02, !configured, 10.);
+				double fold = frame.ch[i].fold;
+				if (!configured || oldGain[i] != gain || oldFold[i] != fold) {
+					drives[i].setRatio(gain, (std::pow(81., fold)-1.)/80.);
+					oldGain[i] = gain;
+					oldFold[i] = fold;
+				}
+				double voltage = ctl.pitch.at(t);
+				if (i == 1 && frame.shift)
+					voltage += oldPitch[0] - .5*std::log2(8.*18000.);
+				double pitch = ctl.cutoff.process(voltage, pitchAlpha, !configured);
+				double res = ctl.resonance.process(ctl.res.at(t), resAlpha, !configured);
+				if (!configured || pitch != oldPitch[i] || res != oldRes[i]) {
+					filters[i].set(std::exp2(limit(pitch, -4., 15.)), res, 0., rate);
+					oldPitch[i] = pitch;
+					oldRes[i] = res;
+				}
+				double w = ctl.mode.at(t);
+				filters[i].mode.set(ctl.a.process(w-1., servoStep, !configured),
+					ctl.c.process(w-.02, servoStep, !configured));
+			}
+			configured = true;
 			double x = up[0].Process(j == 0 ? frame.ch[0].audio * factor : 0.);
 			double y = up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.);
 			double a = channel(0, drives[0], x);
 			if (!frame.patched)
-				y = (x + route.series * (a - x)) * (30. / 31.); // R194 into R34
+				y = (x + series * (a - x)) * (30. / 31.); // R194 into R34
 			double b = channel(1, drives[1], y);
 			output.out[0] = down[0].Process(a);
 			output.out[1] = down[1].Process(b);
-			output.main = down[2].Process(a + route.mix * (b - a));
+			output.main = down[2].Process(a + mix * (b - a));
 			for (int i = 0; i < 2; ++i)
 				output.level[i] = std::max(output.level[i], std::abs(driven[i]));
 		}

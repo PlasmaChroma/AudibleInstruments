@@ -103,7 +103,7 @@ struct Blades : Module {
 				auto& ch = frame.ch[i];
 				ch.audio = inputs[IN_INPUT + i].getPolyVoltage(c);
 				ch.pitch = params[FREQ_PARAM + i].getValue() + inputs[VOCT_INPUT + i].getPolyVoltage(c)
-					+ params[FM_AMOUNT_PARAM + i].getValue() * inputs[FM_INPUT + i].getPolyVoltage(c);
+					+ blades::fmAmount(params[FM_AMOUNT_PARAM + i].getValue()) * inputs[FM_INPUT + i].getPolyVoltage(c);
 				ch.drive = params[DRIVE_PARAM + i].getValue();
 				ch.driveCV = inputs[DRIVE_INPUT + i].getNormalPolyVoltage(5.f / 2.2f, c);
 				ch.fold = params[FOLD_PARAM + i].getValue();
