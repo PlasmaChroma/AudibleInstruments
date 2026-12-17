@@ -11,8 +11,10 @@ int main(int argc, char** argv) {
 	blades::Engine engine;
 	engine.init(rate);
 	blades::Filter filter;
-	double sample[15];
-	while (std::fread(sample, sizeof(double), 15, stdin) == 15) {
+	// Extended frames append channel 1 drive, mode and routing CV.
+	const int width = factor == -3 ? 18 : 15;
+	double sample[18];
+	while (std::fread(sample, sizeof(double), width, stdin) == size_t(width)) {
 		blades::Frame frame;
 		for (int i = 0; i < 2; ++i) {
 			auto& ch = frame.ch[i];
@@ -36,7 +38,12 @@ int main(int argc, char** argv) {
 				blades::resonancePort(ch.resonance, sample[6])};
 			std::fwrite(weights, sizeof(double), 10, stdout);
 		}
-		else if (factor == 0) {
+		else if (factor == 0 || factor == -3) {
+			if (factor == -3) {
+				frame.ch[0].driveCV = sample[15];
+				frame.ch[0].modeCV = sample[16];
+				frame.routingCV = sample[17];
+			}
 			auto out = engine.process(frame);
 			double ports[] = {out.out[0], out.out[1], out.main};
 			std::fwrite(ports, sizeof(double), 3, stdout);
@@ -47,17 +54,18 @@ int main(int argc, char** argv) {
 			double out = drive.process(ch.audio);
 			std::fwrite(&out, sizeof(double), 1, stdout);
 		}
+#ifndef BLADES_MODULATION_ONLY
 		else {
 			filter.set(sample[1], ch.resonance, ch.mode, rate * factor);
 			double values[3];
 			for (int j = 0; j < factor; ++j) {
-				double beforeLP = filter.zLP;
 				values[0] = filter.process(ch.audio);
-				values[1] = filter.bp;
-				values[2] = (filter.zLP + beforeLP) / 2;
+				values[1] = filter.meanBP;
+				values[2] = filter.meanLP;
 			}
 			std::fwrite(values, sizeof(double), 3, stdout);
 		}
+#endif
 	}
 	return std::ferror(stdin) || std::ferror(stdout);
 }

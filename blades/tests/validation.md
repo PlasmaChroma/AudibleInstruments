@@ -1,6 +1,6 @@
 # Blades DSP validation
 
-The [measurements](../reference/validation.csv) compare the DSP at `6b21671` against nominal circuits at 27 °C. They also include software-only stress tests. No physical Blades measurements were available. The [proposed targets](../spec/11-validation.md) are engineering goals. Treat the circuit model, especially high-frequency behavior and pot calibration, as a source of uncertainty.
+The [measurements](../reference/validation.csv) compare DSP revision `f86b6b3` against nominal circuits at 27 °C. They also include software-only stress tests. No physical Blades measurements were available. The [proposed targets](../spec/11-validation.md) are engineering goals. Treat the circuit model, especially high-frequency behavior and pot calibration, as a source of uncertainty.
 
 ## Reproduce
 
@@ -23,7 +23,7 @@ The error column gives DSP relative to reference, signed in the listed unit. Gai
 - **Mixers** — Inject each signal separately at 1 Hz into the [mode and routing circuits](../spice/subcircuits/mix.lib). Compare real coefficients against the compiled control functions at nine pot positions, zero CV and nominal unity trims. TL074 stages share the simplified OPA model.
 - **Patches** — Duplicate the first channel with forced 2 and 4 kHz tuning, 0.45 V resonance control, 43% drive and no folding. Compare MAIN with engine output at all five host rates for single, parallel, series and parallel with IN 2 patched to silence. Test LP, BP and HP at 250 and 750 Hz and 1, 2, 3, 4, 6, 8 and 10 kHz. Skip magnitudes below 0.01 V/V. Apply the 0.25 dB gain screen even in attenuated bands. Phase at 1 kHz and group delay estimated over 750–1250 Hz include resampling latency.
 - **Transients** — For the three unpatched LP routes, drive 1 kHz at 0.1, 1 and 5 V peak. Measure AC RMS, mean and harmonics 2–20 relative to the fundamental over four periods after 6 ms in SPICE and 96 ms in DSP. Check RMS agreement within 0.2% at 0.5 and 0.25 µs maximum solver steps. Small bias and distortion estimates are sensitive to settling and numerical noise.
-- **Stress** — Modulate a two-tone patch at audio rates and compare SHIFT with equivalent absolute tuning. Follow ±20 V overload with silence in series. Check the last 100 ms for residuals. These are software consistency checks.
+- **Stress** — Modulate a two-tone patch at audio rates and compare SHIFT with absolute tuning after accounting for the 383 Hz term passing through R147/C90. Discard 100 ms for startup. Follow ±20 V overload with silence in series. Check the last 100 ms for residuals. These are software consistency checks.
 - **Spectrum** — Feed a coherent 3070 Hz sine at 5 V peak through the 18 kHz low-pass at 20% resonance. Discard 100 ms and analyze 100 ms of MAIN up to 20 kHz excluding DC. Count energy outside integer harmonics as an alias indicator. This includes noise and misses aliases landing on harmonics.
 
 ## Changes from the first checkpoint
@@ -41,19 +41,19 @@ The strict run passed all 698 checks with limits. Another 188 rows are diagnosti
 
 | Test | Worst measured discrepancy |
 | --- | --- |
-| 535 patch gains over five host rates | 0.2351 dB at 6 kHz in parallel HP at 96 kHz |
-| 40 BP oscillator pitches | 3.28 cents against the simulated oscillator |
-| 40 BP peak-to-peak amplitudes | 1.12% |
-| Natural frequency and resonant peak | 0.375% and 0.240 dB |
+| 535 patch gains over five host rates | 0.2455 dB at 6 kHz in series HP at 96 kHz |
+| 40 BP oscillator pitches | 2.83 cents against the simulated oscillator |
+| 40 BP peak-to-peak amplitudes | 1.65% |
+| Natural frequency and resonant peak | 0.128% and 0.263 dB |
 | Mode, MAIN and IN 2 normal coefficients | 0.121, 0.007 and 0.047 dB |
 | Resonance CV | 0.013% of span |
 | Fold turning points | 0.289% |
 | LP sine AC RMS | 0.041 dB |
 
 - The worst full-fold nonharmonic ratio fell from −22.88 to −51.17 dB. The 384 and 768 kHz runs still differ by about 14 dB. A converged spectral reference and more signal levels are needed to isolate aliasing.
-- The maximum 1 kHz phase and delay differences are 26.6° and 74.4 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.58 dB. The largest THD difference is 31.84 dB at 0.1 V in single mode where the reference is below −120 dB.
-- Pitch comparisons use matched control voltages. At nominal 440 and 880 Hz, the reference oscillates at 438.42 and 874.36 Hz and DSP at 438.51 and 874.58 Hz. The trimmed voltage ratio by itself does not guarantee concert tuning. The assumed loaded frequency pot gives 590 Hz at noon versus 379 Hz from the published range. The largest knob mapping difference is 37.1%.
-- Further independent checks include coupled SHIFT and FM conditioning, near-onset behavior, component sensitivity, modulated control dynamics and additional unseen patches. No listening or physical hardware comparison is included.
+- The maximum 1 kHz phase and delay differences are 26.6° and 74.4 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.59 dB. The largest THD difference is 31.85 dB at 0.1 V in single mode where the reference is below −120 dB.
+- Pitch comparisons use matched control voltages. At nominal 440 and 880 Hz, the reference oscillates at 438.42 and 874.36 Hz and DSP at 438.50 and 874.58 Hz. The trimmed voltage ratio by itself does not guarantee concert tuning. The assumed loaded frequency pot gives 590 Hz at noon versus 379 Hz from the published range. The largest knob mapping difference is 37.1%.
+- See the [modulation report](modulation.md) for SHIFT and FM conditioning, component sensitivity and finite-depth control comparisons. No listening or physical hardware comparison is included.
 
 ## CV dynamics and oscillation onset
 
@@ -74,12 +74,12 @@ The signed port slope describes control voltage per input volt at 1 Hz. Magnitud
 | MAIN routing | 5.9–7.2 kHz | −39.4° |
 | IN 2 normal | 5.9–7.1 kHz | −39.6° |
 
-R16 and C14 alone predict a 7.23 kHz pole. The servo adds further phase lag that depends on its operating point. At noon the modeled MAIN path attenuates 5 kHz CV by 1.73 dB. The current engine applies the routing equation immediately at each host frame. A useful next comparison would measure audio sidebands under finite-depth modulation. Linearized bandwidth alone cannot predict a sweep through servo saturation. The simplified op-amp and VCA models also limit bandwidth accuracy.
+R16 and C14 alone predict a 7.23 kHz pole. The servo adds further phase lag that depends on its operating point. At noon the modeled MAIN path attenuates 5 kHz CV by 1.73 dB. The earlier engine applied the routing equation immediately at each host frame. The current implementation models both stages. Linearized bandwidth alone cannot predict a sweep through servo saturation. The simplified op-amp and VCA models also limit bandwidth accuracy.
 
 ### Onset and model sensitivity
 
-The [onset sweep](../reference/onset.csv) locates zero damping from the real part of inverse BP transfer at its phase crossing, interpolating between resonance cell gains 0.04 and 0.06. Doubling the AC grid from 301 to 601 points checks the extracted threshold. The knob columns use the loaded R14 equation at zero external CV. The DSP damping equation predicts a fixed 86.85% threshold.
+The [onset sweep](../reference/onset.csv) locates zero damping from the real part of inverse BP transfer at its phase crossing, interpolating between resonance cell gains 0.04 and 0.06. Doubling the AC grid from 301 to 601 points checks the extracted threshold. The knob columns use the loaded R14 equation at zero external CV. The previous DSP damping equation predicted a fixed 86.85% threshold.
 
 At each of six cutoff settings, a 2 mV pulse excites the circuit with the resonance port 3 mV below and above the predicted boundary. Fit log positive peak voltage against nominal cycle count after discarding five cycles. The negative and positive slopes confirm decay and growth respectively. Halving the maximum step from 1/96 to 1/192 of a nominal cycle changes each slope by less than 1%.
 
-At 18 kHz the nominal onset is 0.8435 V (85.40% knob). Halving or doubling the modeled op-amp gain-bandwidth product by changing its pole capacitor in a temporary AC deck moves onset to 0.8290 or 0.8510 V. These hypothetical changes test model dependence. They do not describe a device tolerance distribution. At 100 Hz the corresponding range is only 0.85851–0.85864 V. Preserve this distinction when considering a frequency-dependent damping correction.
+At 18 kHz the nominal onset is 0.8435 V (85.40% knob). Halving or doubling the modeled op-amp gain-bandwidth product by changing its pole capacitor in a temporary AC deck moves onset to 0.8290 or 0.8510 V. These hypothetical changes test model dependence. They do not describe a device tolerance distribution. At 100 Hz the corresponding range is only 0.85851–0.85864 V. The new [damping approximation](modulation.md#oscillation-onset) targets the nominal bandwidth.

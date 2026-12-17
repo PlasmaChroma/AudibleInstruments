@@ -278,10 +278,15 @@ def stress(path):
         f[:, 8:12] = .5, .3, .75, .6
         f[:, 12], f[:, 14] = .5+.5*sine(541), 1
         out = render(path, f, rate)
-        f[:, 7] *= f[:, 1]/np.sqrt(8*18000)
+        # In SHIFT the 383 Hz term passes through R147/C90 before
+        # reaching channel 2. Apply its complex response independently
+        # to the absolute stimulus. Discard the startup transient.
+        internal = rate * (3 if rate <= 48000 else 2 if rate <= 96000 else 1)
+        h = 1/(1 + 2j*internal*30e3*220e-12*np.tan(np.pi*383/internal))
+        f[:, 7] *= 600*2**(3*np.imag(h*np.exp(2j*np.pi*383*t)))/np.sqrt(8*18000)
         f[:, 14] = 0
         absolute = render(path, f, rate)
-        delta = np.max(abs(out-absolute))
+        delta = np.max(abs(out-absolute)[:, t>.1])
         record('shift_equivalence', rate, 'V', 0, delta, delta, 1e-6)
         # Two cascaded filters, strong overload followed by silence.
         f = signal(len(t))

@@ -50,6 +50,62 @@ void averageTests() {
 	}
 }
 
+void onsetTests() {
+	// Check both sides of each independently simulated phase boundary.
+	std::ifstream file("blades/reference/onset.csv");
+	std::string row;
+	std::getline(file, row);
+	int count = 0;
+	double error = 0.;
+	while (std::getline(file, row)) {
+		double hz = std::stod(row), ref = std::stod(row.substr(row.find(',') + 1));
+		for (double rate : {132300., 144000., 176400., 192000.}) {
+			double lo = .8, hi = .9;
+			for (int i = 0; i < 24; ++i) {
+				Filter f;
+				f.set(hz, (lo+hi)/2., .5, rate);
+				(f.oscillating ? hi : lo) = (lo+hi)/2.;
+			}
+			error = std::max(error, std::abs(hi-ref));
+			for (double offset : {-.003, .003}) {
+				Filter f;
+				f.set(hz, ref+offset, .5, rate);
+				double first = 0., last = 0.;
+				for (int n = 0; n < 60.*rate/hz; ++n) {
+					double cycles = n*hz/rate;
+					f.process(cycles < .05 ? .002 : 0.);
+					if (cycles > 5. && cycles < 15.)
+						first = std::max(first, std::abs(f.meanBP));
+					if (cycles > 50.)
+						last = std::max(last, std::abs(f.meanBP));
+				}
+				assert(offset*(last-first) > 0.);
+			}
+			++count;
+		}
+	}
+	std::cout << "Maximum onset error " << error*1000 << " mV" << std::endl;
+	assert(count == 24 && error < .001);
+}
+
+void controlTests() {
+	assert(std::abs(12.*fmAmount(.5)-5.8892) < .001);
+	assert(fmAmount(0.) == 0. && fmAmount(1.) == 1. && fmAmount(-1.) == -1.);
+	Engine engine;
+	Frame frame;
+	engine.init(48000.);
+	frame.shift = true;
+	frame.ch[0].pitch = std::log2(440.);
+	frame.ch[1].pitch = .5*std::log2(8.*18000.);
+	for (int n = 0; n < 128; ++n)
+		engine.process(frame);
+	assert(std::abs(engine.oldPitch[0]-engine.oldPitch[1]) < 1e-10);
+	frame.ch[0].pitch += 1.;
+	for (int n = 0; n < 128; ++n)
+		engine.process(frame);
+	assert(std::abs(engine.oldPitch[1]-std::log2(880.)) < 1e-10);
+}
+
 void oscillator(double rate) {
 	const double target = 440.;
 	// Full-resonance SPICE BP at the two nominal pitches.
@@ -143,15 +199,23 @@ void responseTests() {
 			measured *= 2. / (1e-6 * 1152.);
 			double cap = 2*pi*1000.*30e3*100e-12;
 			double scale = std::sqrt(1. + .68*cap);
-			Complex s(0., std::tan(pi*hz/rate) / (scale*std::tan(pi*1000./(scale*rate))));
 			double feedback = 2. * std::pow(10., -.45 / .66);
-			Complex den = (1.+cap)*s*s + s*(feedback - .1) + 1.;
-			Complex lo = 1. / den, band = s / den, high = 1. - lo + .1*band;
+			double lag = 1000./16e6 * (4.1 + .69/(1.+cap));
 			double w = 100.*mode / (50. + 10.*mode*(1.-mode));
 			double c = limit(w-.02, 0., 1.), a = limit(w-1., 0., 1.);
-			Complex diff = 1. - std::polar(1., -2.*pi*hz/rate);
-			lo *= 1. - diff*diff/12.;
-			Complex expected = (120. / 62.) * ((1.-c)*lo + c*(1.-a)*band + c*a*high);
+			auto response = [&](double angle) {
+				Complex s(0., std::tan(angle/2.) / (scale*std::tan(pi*1000./(2.*scale*rate))));
+				Complex den = (1.+cap)*s*s + s*(feedback - .1 - lag) + 1.;
+				Complex lo = 1. / den, band = s / den, high = 1. - lo + .1*band;
+				Complex diff = 1. - std::polar(1., -angle);
+				lo *= 1. - diff*diff/12.;
+				return (120. / 62.) * ((1.-c)*lo + c*(1.-a)*band + c*a*high);
+			};
+			// Holding the input and averaging the two half steps includes
+			// a weighted image from the upper half of the solver band.
+			double angle = pi*hz/rate;
+			double weight = .5*(1.+std::cos(angle));
+			Complex expected = weight*response(angle) + (1.-weight)*response(angle+pi);
 			expected /= Complex(1., 2.*rate*120e3*68e-12*std::tan(pi*hz/rate));
 			assert(std::abs(measured - expected) < 1e-5);
 		}
@@ -159,6 +223,8 @@ void responseTests() {
 }
 
 int main() {
+	onsetTests();
+	controlTests();
 	responseTests();
 	driveTests();
 	averageTests();

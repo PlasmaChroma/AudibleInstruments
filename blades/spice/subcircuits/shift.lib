@@ -1,0 +1,29 @@
+* Blades v4.0 sheets 3 and 4, Emilie Gillet, CC BY-SA 3.0. See blades/README.md.
+* Channel 1 references. Channel 2 uses R189/181/163/172 and IC20C,
+* R87/158/162/149, C89, D36/31, IC20D and R195. R184/R188 are DNP.
+* link=1 connects the P3 position of SW1. The indicator pole is omitted.
+.subckt tuning neg voct fm prev pre port params: knob=.5 amount=0 trim=1275 link=0 second=0
+R183 fm w 100k
+R177a w inv {1m+5k*(1+amount)}
+R177b w sum {1m+5k*(1-amount)}
+R166 inv buf 30k
+XIC19B 0 inv buf opa167x
+R165 buf sum 30k
+* Open switch represented by 1 Tohm. R63 grounds the other throw.
+R63 inv 0 {100k+(1-second+link)*1e12}
+R54 neg tap 88.7k
+R62 prev tap 30k
+Rsw tap inv {1m+(1-link)*1e12}
+R86a neg pot {1m+10k*knob}
+R86b pot 0 {1m+10k*(1-knob)}
+R156 pot sum 44.2k
+R161 voct sum 100k
+R147 sum pre 30k
+C90 sum pre 220p
+XIC19A 0 sum amp opa167x
+D32 amp pre d4148
+D34 sum amp d4148
+R196 pre port {trim}
+R16A port 0 5k
+R16D port 0 5k
+.ends tuning
