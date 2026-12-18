@@ -526,6 +526,9 @@ struct Engine {
 	ChannelControls controls[2];
 	Control routing;
 	Pole topology;
+	double driveLead = 0.;
+	double tapAllpass = 0., tapState = 0., previousTap = 0., inverterLag = 0.;
+	double mixerAlpha = 0., normalState = 0., mainState = 0.;
 	Servo raw, main;
 	double pitchAlpha = 0., resAlpha = 0., routeAlpha = 0., servoStep = 0.;
 	double oldPitch[2] = {}, oldRes[2] = {}, oldGain[2] = {}, oldFold[2] = {};
@@ -561,6 +564,21 @@ struct Engine {
 		double mixRC = 200e3 * 18e-12;
 		double variance = rate * rate * (clipRC*clipRC + mixRC*mixRC);
 		driveAlpha = std::min(1., 1. / (.5 + std::sqrt(variance)));
+		// Below ~99 kHz the average alone rolls off faster than both RCs.
+		// A two-tap lead restores k*(1+k) of the excess variance.
+		driveLead = std::sqrt(.25 + std::max(0., .25 - variance)) - .5;
+
+		// Relative phase matters where the raw and filtered signals cancel.
+		// The first path leads the nominal circuit by about 3.7 us at
+		// high rates. Subtract the drive delay already realized above
+		// from the 8.75 us effective delay inferred from the AC sweep.
+		double driveDelay = 1. / driveAlpha - .5 - driveLead;
+		double samples = std::max(0., rate * 8.75e-6 - driveDelay);
+		tapAllpass = (1. - samples) / (1. + samples);
+		// IC9A has a noise gain of two. C33 and C32 each shunt 62k.
+		inverterLag = rate * 2. / (2. * 3.141592653589793 * 16e6);
+		mixerAlpha = 1. / (1. + 2.*rate*62e3*18e-12);
+		tapState = previousTap = normalState = mainState = 0.;
 		for (int i = 0; i < 2; ++i) {
 			controls[i] = ChannelControls{};
 			filters[i] = Filter{};
@@ -573,8 +591,26 @@ struct Engine {
 	}
 
 	double channel(int i, Drive& drive, double x) {
-		driven[i] += driveAlpha * (drive.average(x) - driven[i]);
-		return filters[i].process(driven[i]);
+		double delta = drive.average(x) - driven[i];
+		driven[i] += driveAlpha * delta;
+		return filters[i].process(driven[i] + driveLead * delta);
+	}
+
+	double mixer(double input, double& state) {
+		double out = state + mixerAlpha * (input - state);
+		state = 2.*out - state;
+		return out;
+	}
+
+	double normalInput(double x, double a, double series) {
+		// A first-order allpass delays only the tap feeding filter 2.
+		// IC9A inverts the tap before IC4B subtracts its undelayed
+		// fraction. The small differential term survives at series = 0.
+		double tap = tapState + tapAllpass * a;
+		tapState = a - tapAllpass * tap;
+		double feed = x + series * (tap - x) + (1. - series)*inverterLag*(previousTap - tap);
+		previousTap = tap;
+		return mixer(feed, normalState) * (30. / 31.); // R194 into R34
 	}
 
 	Output process(const Frame& incoming) {
@@ -660,10 +696,10 @@ struct Engine {
 				y = secondActive ? up[1].Process(j == 0 ? frame.ch[1].audio * factor : 0.) : 0.;
 			}
 			double a = channel(0, drives[0], x);
-			if (!frame.patched)
-				y = (x + series * (a - x)) * (30. / 31.); // R194 into R34
-			double b = channel(1, drives[1], y);
-			double mainOut = a + mix * (b - a);
+			// Keep the normal live even while IN 2 is patched.
+			double normal = normalInput(x, a, series);
+			double b = channel(1, drives[1], frame.patched ? y : normal);
+			double mainOut = mixer(a + mix * (b - a), mainState);
 			if (fractional) {
 				fixed.output[0].push(a);
 				fixed.output[1].push(b);
