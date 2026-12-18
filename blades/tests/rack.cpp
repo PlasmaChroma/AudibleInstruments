@@ -69,7 +69,8 @@ int main() {
 	m->inputs.back().setVoltage(-5.f, 0);
 	m->inputs.back().setVoltage(5.f, 15);
 	run(12000); // Allow the resonant filter to ring down before checking silence.
-	assert(m->outputs[2].getVoltage(15) == 0.f);
+	// C32 leaves a decaying state after switching to the silent channel.
+	assert(std::abs(m->outputs[2].getVoltage(15)) < 1e-12f);
 	assert(m->outputs[2].getVoltage() > .4f);
 	assert(m->paramQuantities[1]->getUnit() == " Hz");
 	m->params[16].setValue(1.f);

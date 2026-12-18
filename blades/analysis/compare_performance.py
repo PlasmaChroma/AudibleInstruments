@@ -23,7 +23,7 @@ def compile_probe(path, baseline):
                     probe, '-o', path/'probe'], check=True)
 
 
-def compare(original, before, after, rate):
+def compare(original, before, adaptive, after, rate):
     t = np.arange(rate)/rate
 
     def sine(hz):
@@ -50,7 +50,15 @@ def compare(original, before, after, rate):
 
     fixed = render(before, f, rate)
     check('fast math', render(original, f, rate), fixed, 1e-7, -130)
-    check('modulation', fixed, render(after, f, rate), .03, -72)
+    # Keep the all-output optimization comparisons on the original mixer.
+    # The new normal and MAIN poles deliberately change phase. Check the
+    # unchanged taps of the current engine against the same voltage limits.
+    reference = render(adaptive, f, rate)
+    check('modulation', fixed, reference, .03, -72)
+    check('current OUT 1', reference[0], render(after, f, rate)[0], 1e-7, -130)
+    f[:, 13] = 1
+    check('current patched outputs', render(adaptive, f, rate)[:2],
+          render(after, f, rate)[:2], 1e-7, -130)
 
     f = signal(rate)
     f[:, 0] = 5*(sine(440)+.3*sine(3101))
@@ -66,7 +74,9 @@ def compare(original, before, after, rate):
             f[:, i+1] = cutoff
             f[:, i+2] = resonance
             f[:, i+3:i+6] = .5
-        check(label, render(before, f, rate), render(after, f, rate), volts, rms_db)
+        reference = render(adaptive, f, rate)
+        check(label, render(before, f, rate), reference, volts, rms_db)
+        check('current OUT 1 '+label, reference[0], render(after, f, rate)[0], 1e-7, -130)
 
 
 if __name__ == '__main__':
@@ -76,6 +86,8 @@ if __name__ == '__main__':
         original = Path(folder)/'original'
         compile_probe(original, 'b96abad')
         compile_probe(before, 'b5927de')
+        adaptive = Path(folder)/'adaptive'
+        compile_probe(adaptive, '681bf0d')
         compile_probe(after, None)
         for rate in RATES:
-            compare(original, before, after, rate)
+            compare(original, before, adaptive, after, rate)

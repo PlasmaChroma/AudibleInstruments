@@ -223,6 +223,40 @@ void responseTests(double cutoff, int steps) {
 	}
 }
 
+// Corrected-Zener SPICE, fold patch in rack_audit.py with routing at noon.
+// Measure channel 2 after cancellation of the raw and filtered signals.
+void cancellationTests() {
+	for (int rate : {48000, 96000}) {
+		for (auto test : {std::pair<double, double>{.001, .00189139},
+				{.1, .30895744}, {1., .58911492}, {5., 1.66104525}}) {
+			Engine e;
+			e.init(rate);
+			Frame f;
+			f.routing = .5;
+			for (int i = 0; i < 2; ++i) {
+				auto& c = f.ch[i];
+				c.pitch = 3. + (i ? .69 : .83)*std::log2(18000./8.);
+				c.resonance = resonancePort(i ? .3 : .4, 0.);
+				c.drive = i ? .52 : .69;
+				c.fold = i ? .84 : .93;
+				c.mode = i ? .64 : .1;
+			}
+			double re = 0., im = 0.;
+			for (int n = 0; n < rate/10; ++n) {
+				double phase = 2.*std::acos(-1.)*8200.*n/rate;
+				f.ch[0].audio = test.first*std::sin(phase);
+				double y = e.process(f).out[1];
+				if (n >= rate/10 - rate/100) {
+					re += y*std::cos(phase);
+					im += y*std::sin(phase);
+				}
+			}
+			double rms = std::sqrt(2.*(re*re + im*im))/(rate/100);
+			assert(std::abs(20.*std::log10(rms/test.second)) < 1.);
+		}
+	}
+}
+
 void qualityTests() {
 	Engine e;
 	Frame f;
@@ -262,6 +296,7 @@ void qualityTests() {
 }
 
 int main() {
+	cancellationTests();
 	qualityTests();
 	onsetTests();
 	controlTests();
