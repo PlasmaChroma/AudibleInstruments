@@ -39,7 +39,7 @@ R58 neg1 stage1 30k
 XIC6B pos1 neg1 stage1 opa167x
 R50 stage1 neg2 100k
 R65 stage1 pos2 100k
-D18 pos2 0 d4148
+D11 pos2 0 d4148
 D17 0 pos2 d4148
 R51 neg2 stage2 100k
 XIC6A pos2 neg2 stage2 opa167x

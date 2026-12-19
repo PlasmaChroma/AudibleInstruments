@@ -1,5 +1,6 @@
 #include "plugin.hpp"
 #include <atomic>
+#include <cmath>
 #include "Blades/engine.hpp"
 
 struct Blades : Module {
@@ -102,6 +103,12 @@ struct Blades : Module {
 		active = 0;
 	}
 
+	// Protect the Rack boundary before interpolation and after resampling.
+	// Invalid samples represent silence, including on a patched normal.
+	static float portVoltage(float v) {
+		return std::isfinite(v) ? std::max(-12.f, std::min(12.f, v)) : 0.f;
+	}
+
 	void process(const ProcessArgs& args) override {
 		// Fade through silence when the circuit clock changes. Avoid
 		// running two complete engines during a polyphonic transition.
@@ -137,25 +144,25 @@ struct Blades : Module {
 		for (int c = 0; c < channels; ++c) {
 			for (int i = 0; i < 2; ++i) {
 				auto& ch = frame.ch[i];
-				ch.audio = inputs[IN_INPUT + i].getPolyVoltage(c);
-				ch.pitch = params[FREQ_PARAM + i].getValue() + inputs[VOCT_INPUT + i].getPolyVoltage(c)
-					+ blades::fmAmount(params[FM_AMOUNT_PARAM + i].getValue()) * inputs[FM_INPUT + i].getPolyVoltage(c);
+				ch.audio = portVoltage(inputs[IN_INPUT + i].getPolyVoltage(c));
+				ch.pitch = params[FREQ_PARAM + i].getValue() + portVoltage(inputs[VOCT_INPUT + i].getPolyVoltage(c))
+					+ blades::fmAmount(params[FM_AMOUNT_PARAM + i].getValue()) * portVoltage(inputs[FM_INPUT + i].getPolyVoltage(c));
 				ch.drive = params[DRIVE_PARAM + i].getValue();
-				ch.driveCV = inputs[DRIVE_INPUT + i].getNormalPolyVoltage(5.f / 2.2f, c);
+				ch.driveCV = portVoltage(inputs[DRIVE_INPUT + i].getNormalPolyVoltage(5.f / 2.2f, c));
 				ch.fold = params[FOLD_PARAM + i].getValue();
 				ch.resonance = blades::resonancePort(params[RESO_PARAM + i].getValue(),
-					params[RESO_AMOUNT_PARAM + i].getValue() * inputs[RESO_INPUT + i].getPolyVoltage(c));
+					params[RESO_AMOUNT_PARAM + i].getValue() * portVoltage(inputs[RESO_INPUT + i].getPolyVoltage(c)));
 				ch.mode = params[MODE_PARAM + i].getValue();
-				ch.modeCV = inputs[MODE_INPUT + i].getPolyVoltage(c);
+				ch.modeCV = portVoltage(inputs[MODE_INPUT + i].getPolyVoltage(c));
 			}
 			frame.routing = params[ROUTING_PARAM].getValue();
-			frame.routingCV = params[ROUTING_AMOUNT_PARAM].getValue() * inputs[ROUTING_INPUT].getPolyVoltage(c);
+			frame.routingCV = params[ROUTING_AMOUNT_PARAM].getValue() * portVoltage(inputs[ROUTING_INPUT].getPolyVoltage(c));
 			auto out = voices[c].process(frame);
 			for (int i = 0; i < 2; ++i) {
-				outputs[OUT_OUTPUT + i].setVoltage(fade * out.out[i], c);
+				outputs[OUT_OUTPUT + i].setVoltage(portVoltage(fade * out.out[i]), c);
 				levels[i] = std::max(levels[i], out.level[i]);
 			}
-			outputs[MAIN_OUTPUT].setVoltage(fade * out.main, c);
+			outputs[MAIN_OUTPUT].setVoltage(portVoltage(fade * out.main), c);
 		}
 		const float colors[2][3] = {{1.f, .18f, .36f}, {.12f, 1.f, .66f}};
 		for (int i = 0; i < 2; ++i)

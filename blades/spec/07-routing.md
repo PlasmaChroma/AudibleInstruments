@@ -1,6 +1,6 @@
 # 7. Routing
 
-Sheet 5 implements two different crossfades. Let x be RAW_IN_1, y1 and y2 the internal filter outputs, and p and q the signal gains of IC4B and IC5C. With trimmed unity inversion, ideal op-amps and negligible capacitive loading, IC9A/B, IC1A, IC8B and IC8D yield
+Sheet 5 implements two different crossfades. Let x be RAW_IN_1, y1 and y2 the internal filter outputs, and p and q the signal gains of IC4B and IC5C. With trimmed unity inversion, ideal op-amps and negligible capacitive loading, IC9A/B, IC8A, IC8B and IC8D yield
 
 ```
 IN_2_NORMALIZATION ≈ y1 + p (x − y1)

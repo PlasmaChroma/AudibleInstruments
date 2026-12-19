@@ -49,7 +49,7 @@ R128b pot 0 {1m+10k*(1-knob)}
 R28 pos sum 3.9meg
 R29 pot sum 95.3k
 R16 sum topo 100k
-C14 sum topo 220p
+C11 sum topo 220p
 XIC3A 0 sum topo opa167x
 R42 topo ps 100k
 R43 topo qs 100k
@@ -69,7 +69,7 @@ XIC4B pin mix p v2164
 R70 minus1 mix 62k
 R68 mix pre 62k
 C33 mix pre 18p
-XIC1A 0 mix pre opa167x
+XIC8A 0 mix pre opa167x
 R194 pre normal 1k
 R139 two t2 {trim2}
 R77 t2 b 30k

@@ -3,6 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include <memory>
+#include <limits>
 
 int main() {
 	assert(modelBlades->slug == "Blades");
@@ -44,7 +45,7 @@ int main() {
 			++args.frame;
 			for (auto& output : m->outputs)
 				for (int c = 0; c < output.getChannels(); ++c)
-					assert(std::isfinite(output.getVoltage(c)) && std::abs(output.getVoltage(c)) < 30.f);
+					assert(std::isfinite(output.getVoltage(c)) && std::abs(output.getVoltage(c)) <= 12.f);
 		}
 	};
 	for (auto& output : m->outputs)
@@ -124,6 +125,38 @@ int main() {
 				assert(std::abs(energy-initial) > .001);
 			++index;
 		}
+	}
+	// Compare an overloaded voice with an explicitly bounded reference.
+	// Exercise normal, fractional and native processing, then check recovery.
+	for (auto quality : {"high", "balanced", "economy"}) {
+		select(quality);
+		args.sampleRate = 96000.f;
+		args.sampleTime = 1.f / args.sampleRate;
+		m->onSampleRateChange({args.sampleRate, args.sampleTime});
+		for (int k : {10, 11, 12, 13, 15})
+			m->params[k].setValue(.75f);
+		for (auto& input : m->inputs)
+			input.channels = 2;
+		const float big = std::numeric_limits<float>::max();
+		const float inf = std::numeric_limits<float>::infinity();
+		const float bad[] = {big, -big, inf, -inf, std::numeric_limits<float>::quiet_NaN(), 18.f, -18.f};
+		const float safe[] = {12.f, -12.f, 0.f, 0.f, 0.f, 12.f, -12.f};
+		double energy = 0.;
+		for (int i = 0; i < 8192; ++i) {
+			for (int k = 0; k < 13; ++k) {
+				int j = (i / 13 + k) % 7;
+				float v = k < 2 ? 2.f * std::sin(.08f*i) : 0.f;
+				m->inputs[k].setVoltage(i < 2048 ? bad[j] : v, 0);
+				m->inputs[k].setVoltage(i < 2048 ? safe[j] : v, 1);
+			}
+			run(1);
+			for (auto& output : m->outputs) {
+				assert(output.getVoltage(0) == output.getVoltage(1));
+				if (i >= 6144)
+					energy += std::abs(output.getVoltage(0));
+			}
+		}
+		assert(energy > 1.);
 	}
 	// A rate change must discard the old audio and feedback history.
 	m->onSampleRateChange({96000.f, 1.f / 96000.f});

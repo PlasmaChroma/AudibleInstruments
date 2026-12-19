@@ -176,7 +176,7 @@ pending independent phase measurements under the board's loading.
 ## Folder diodes
 
 The [parts list](../hardware_design/Blades.xlsx) specifies Fairchild 1N4148WT.
-The corrected drive replaces D14, D15, D17 and D18 with a
+The corrected drive replaces D14, D15, D17 and D11 with a
 [fit](models/1n4148wt.lib) to the 25 °C curve in
 [onsemi 1N914BWT/D, figure 1](https://www.onsemi.com/pdf/datasheet/1n914bwt-d.pdf).
 Fit V − 0.65 Ω × I against ln(I) from 10 µA to 10 mA. The slope is

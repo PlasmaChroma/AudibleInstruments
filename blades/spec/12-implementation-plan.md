@@ -11,4 +11,17 @@
 | 7. Standalone DSP | Fit the real-time engine, then optimize | Held-out residuals, stability, alias spectra and CPU report |
 | 8. Rack | Integrate after scope approval | Host behavior, patch persistence and sample-rate tests |
 
-The [playable Rack prototype](../tests/README.md) implements steps 7 and 8 provisionally using the circuit equations and the channel 1 drive reference. Steps 2 through 6 remain open for independent SPICE verification. Begin with the single-cell testbench. If manufacturer information cannot constrain overload or distortion, keep an explicit provisional model and bracket its consequences. Prioritize refinements that materially affect the results in [validation](11-validation.md). No step depends on access to a physical module.
+## Investigation status
+
+The table above records the original plan. The [Rack implementation](../tests/README.md)
+and circuit investigations have progressed in parallel. No physical Blades has been measured.
+
+| Area | Current evidence | Remaining work |
+| --- | --- | --- |
+| Drive and V2164 | [Component fits and overload trials](../tests/refinement.md) | Keep nominal gain and phase. Class A saturation and intrinsic phase remain provisional. |
+| Filter | [Converged reference and TI small-signal checks](../spice/README.md#board-component-comparisons) | Compare TI large-signal oscillation, distortion and recovery. |
+| Cutoff and SHIFT | [PCB and trim sweep](../tests/calibration.md) | Resolved for Rack. Keep the published range and noon unison. |
+| Second channel | [Matched PCB subgraphs and unequal upper limits](../tests/calibration.md#3-channel-comparison-and-the-upper-cv-limit) | Resolved for Rack. Keep symmetric limits. The [switch comparison](../tests/calibration.md#switch-comparison) isolates the extra range in the circuit model. |
+| Routing and loads | [Trim sweeps](../tests/calibration.md#4-routing-trim) support 1 kΩ on both paths. | Check finite jack loads separately. |
+| Power and references | Use fixed ±12 V rails and ±5 V references. Retain amplifier headroom and clipping limits. | Defer supply sag, ripple, reference drift and coupling through shared rails. Revisit if measurements link them to a musically important discrepancy. |
+| DSP and Rack | [Regression](../tests/validation.md), [extended audit](../tests/rack-audit.md) and [CPU](../tests/performance.md) | Classify the 243 additional High gain cases outside 0.25 dB and converge the alias reference. |

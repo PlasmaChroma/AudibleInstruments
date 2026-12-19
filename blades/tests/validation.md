@@ -74,7 +74,7 @@ The signed port slope describes control voltage per input volt at 1 Hz. Magnitud
 | MAIN routing | 5.9–7.2 kHz | −39.4° |
 | IN 2 normal | 5.9–7.1 kHz | −39.6° |
 
-R16 and C14 alone predict a 7.23 kHz pole. The servo adds further phase lag that depends on its operating point. At noon the modeled MAIN path attenuates 5 kHz CV by 1.73 dB. The earlier engine applied the routing equation immediately at each host frame. The current implementation models both stages. Linearized bandwidth alone cannot predict a sweep through servo saturation. The simplified op-amp and VCA models also limit bandwidth accuracy.
+R16 and C11 alone predict a 7.23 kHz pole. The servo adds further phase lag that depends on its operating point. At noon the modeled MAIN path attenuates 5 kHz CV by 1.73 dB. The earlier engine applied the routing equation immediately at each host frame. The current implementation models both stages. Linearized bandwidth alone cannot predict a sweep through servo saturation. The simplified op-amp and VCA models also limit bandwidth accuracy.
 
 ### Onset and model sensitivity
 

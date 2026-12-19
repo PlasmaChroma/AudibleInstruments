@@ -39,6 +39,15 @@ To regenerate the compiled table, complete [vendor model setup](../spice/README.
 
 See the [DSP validation report](validation.md) for the independent circuit comparisons, transient checks, alias measurements and remaining uncertainties. The [modulation report](modulation.md) describes the control circuits, passive tolerances and recovery tests.
 
+## Rack voltage checks
+
+The [headless test](rack.cpp) checks all three processed outputs against
+the [±12 V port limit](../spec/10-rack-integration.md#port-protection).
+At 96 kHz in each quality mode it compares two voices sample by sample.
+One gets oversized and nonfinite inputs on all 13 ports. The other gets
+the expected bounded voltages. Both then receive the same audio to check
+recovery. The standalone engine does not apply these Rack port guards.
+
 ## Remaining approximations
 
 - The spectral check measures unwanted energy at MAIN. The control servos use bounded gain models. Recovery from physical op-amp overload remains unverified. The drive and mixer poles share one smoothing stage after the interval average.

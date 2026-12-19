@@ -83,3 +83,51 @@ five timed batches. Across six cases the average changed from 6.31% to
 At 96 kHz with all controls changing, the mean rose from 8.82% to 8.90%.
 Other simulations ran concurrently, so these small differences do not
 establish a speedup. Use the paired runs for comparison within this session.
+
+## Output overshoot and rail guards
+
+Keep the existing High coefficients and ±12 V Rack guard. The largest
+observed spike happens after the modeled output stage, during conversion
+to the host rate. No hardware measurement establishes a preferred knee
+for this digital artifact.
+
+From blades, with g++, NumPy and SciPy (tested with 1.11.4), run
+`python3 analysis/overshoot.py`. The [runner](../analysis/overshoot.py)
+inserts a temporary measurement tap before downsampling and compiles the
+[stress probe](overshoot.cpp). It replays the Rack test's all-controls-at-
+maximum, ±10 V modulation stimulus from reset for 8192 frames on each
+of 16 voices. Each rate contributes 393216 output samples across three
+ports. Results cover High at the two 3× rates. The probe uses a fresh
+engine for each voice, without the Rack wrapper or its output guard.
+The exact stored coefficients replay the compiled output within 10 nV.
+
+| Host | Internal peak | Host peak | Lowest tested peak | Samples above 12 V, stock → lowest peak |
+|---|---:|---:|---:|---:|
+| 48 kHz | 10.00 V | 15.63 V | 15.31 V | 1631 → 1666 |
+| 44.1 kHz | 10.23 V | 14.29 V | 14.16 V | 976 → 1048 |
+
+[Filter sweep](../reference/overshoot-filters.csv) compares elliptic
+designs with the existing section counts, unity DC gain and all three
+decimation phases. The 222 and 156 combinations respectively retain
+≤0.101 dB ripple through 20 kHz and ≥99.89 dB rejection above host
+rate minus 20 kHz on a 32769-point grid. Alternative phases change
+timing. At 48 kHz, keeping the original phase gave a best peak of
+15.38 V. The original design minimized RMS voltage removed by clipping
+at that rate. At 44.1 kHz, a phase change reduced that metric by 1%.
+
+[Guard sweep](../reference/overshoot-guards.csv) compares hard clipping
+with a quadratic transition from 12−w to 12+w volts in magnitude,
+reaching a flat 12 V ceiling. The transition matches the slopes at both
+ends. A half-width of 0.5 V reduced the 48 kHz in-band error from
+40.22 to 39.90 mV RMS while increasing the fraction of samples changed
+from 0.415% to 0.673%. At 44.1 kHz the error fell from 23.79 to
+23.64 mV. Wider knees changed more of the signal.
+
+Here error compares each guard with its own 16× interpolated version.
+Use periodic FFT interpolation, apply the same transfer, then compare
+complex spectra above DC through 20 kHz. This isolates aliasing
+introduced by applying the guard at host rate. The 8× and 16× RMS
+estimates agree within 0.02 mV. This does not measure total engine
+aliasing, fidelity to an analog module or perceived distortion. The
+largest magnitude in the separate six Rack transient patches across
+five rates and three qualities was 8.77 V, below every tested knee.

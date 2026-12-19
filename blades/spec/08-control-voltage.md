@@ -21,3 +21,13 @@ One octave requires twice the integrator gain. The nominal port slope predicts Î
 Trace SW1, F_CV_1_PRE and IC20C/D for relative tuning. At neutral CV with coupling on, channel 2 at noon should follow channel 1. Above and below noon check the direction and constancy of transposition. Vary both V/oct inputs and both attenuverted frequency CVs individually to identify which signals propagate. Test saturation at the range limits.
 
 Use the [routing cancellation test](07-routing.md) for R198 and R139. Record trim values, objective, residual and model revision. These are proposed virtual adjustments. No factory settings are known. Treat R80/R81 audio taper, knob travel and component tolerances as separate uncertainties. Avoid tuning several unknowns to the same manual example.
+
+## Rack calibration decision
+
+Use the published 8 Hz to 18 kHz knob range, logarithmic interpolation,
+1 V/oct tracking and unison at noon in SHIFT with neutral modulation.
+Apply the same frequency ceiling to both filters in either switch position.
+This keeps channel 1's available range predictable when coupling changes.
+Preserve the extra conditioning stage for coupled modulation. The
+[PCB audit and switch experiment](../tests/calibration.md#switch-comparison)
+document why the circuit reference retains the additional R62 loading.
