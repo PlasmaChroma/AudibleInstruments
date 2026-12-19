@@ -1,9 +1,9 @@
 * Nominal behavioral devices, 27 C. See spice/README.md.
 .param rctrl=5k
-.subckt v2164 in out ctrl
+.subckt v2164 in out ctrl params: mincv=-0.66
 Vsense in 0 0
 Rcontrol ctrl 0 {rctrl}
-Bsignal 0 out I={i(Vsense)*exp(-3.488765*max(-0.66,min(3.3,v(ctrl))))}
+Bsignal 0 out I={i(Vsense)*exp(-3.488765*max(mincv,min(3.3,v(ctrl))))}
 .ends v2164
 
 * Dominant pole, 100k DC gain, 16 MHz GBW, approx 9 V/us.
@@ -11,6 +11,8 @@ Bsignal 0 out I={i(Vsense)*exp(-3.488765*max(-0.66,min(3.3,v(ctrl))))}
 Bgm 0 pole I={0.009*tanh(11.1701*v(plus,minus))}
 Rp pole 0 994.72k
 Cp pole 0 1n
+* Shunt excess pole current through 1 ohm beyond the output limits.
+Bstop pole 0 I={v(pole)-max(-11,min(11,v(pole)))}
 Bbuffer out 0 V={max(-11,min(11,v(pole)))}
 .ends opa167x
 

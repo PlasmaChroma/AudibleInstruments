@@ -1,5 +1,27 @@
 # Blades circuit and Rack consistency check
 
+## Board refinement
+
+With the [1N4148WT fit](../spice/README.md#folder-diodes), the model's
+small-signal drive delay at high fold is about 7.8 µs at 8.2 kHz.
+Retaining the previous routing coefficient produced a 1.93 dB error at
+1 mV on the 48 kHz host. A sweep in 0.05 µs increments gave a 7.90 µs
+effective delay for the tap. Across both rates and all four amplitudes,
+the largest [8.2 kHz error](../reference/board-depth.csv) is 0.672 dB.
+This test was used for calibration. At 48 kHz the minimum lies at 8045 Hz
+in High and 8075 Hz in SPICE.
+
+| Quality | Matched points within 0.25 dB out of 8000 | Worst absolute error | Additional points within 0.25 dB out of 9600 |
+|---|---:|---:|---:|
+| High | 8000 | 0.242 dB | 9357 |
+| Balanced | 7546 | 0.695 dB | 8902 |
+| Economy | 5645 | 5.258 dB | 5901 |
+
+The largest High RMS error on the six transient patches was 0.117 dB.
+The optimization comparison keeps the original revision checks and
+compiles a separate adaptive reference with the updated table for the
+current engine comparisons. The remaining sections record earlier runs.
+
 ## Routing and drive refinement
 
 The baseline sections below describe `aeea37f`. The following results use the revised engine and the same circuit models. No physical module was available.

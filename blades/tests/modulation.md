@@ -1,6 +1,6 @@
 # Blades modulation and component sensitivity
 
-Revision `f86b6b3` includes the runtime changes. These tests use the nominal 27 °C model and the [corrected Zener setup](../spice/README.md#corrected-zener-comparison) except for the explicit temperature sweep. No hardware measurements are included.
+The current measurements include the updated folder curve and routing delay. These tests use the nominal 27 °C model and the [corrected Zener setup](../spice/README.md#corrected-zener-comparison) except for the explicit temperature sweep. No hardware measurements are included.
 
 ## Reproduce
 
@@ -25,13 +25,13 @@ The bench runs 29 patches at 44.1, 48, 88.2, 96 and 192 kHz. CV amplitudes are 0
 
 | CV path | [Previous mean absolute error](../reference/modulation-before.csv) | [Current mean absolute error](../reference/modulation.csv) | Current maximum |
 | --- | ---: | ---: | ---: |
-| Routing | 2.676 dB | 0.082 dB | 0.285 dB |
-| Mode | 0.482 dB | 0.193 dB | 0.822 dB |
-| Drive | 0.392 dB | 0.081 dB | 0.386 dB |
-| Pitch | 0.241 dB | 0.078 dB | 0.472 dB |
-| Resonance | 0.176 dB | 0.084 dB | 0.540 dB |
+| Routing | 2.676 dB | 0.077 dB | 0.320 dB |
+| Mode | 0.482 dB | 0.188 dB | 0.878 dB |
+| Drive | 0.392 dB | 0.076 dB | 0.421 dB |
+| Pitch | 0.241 dB | 0.089 dB | 0.507 dB |
+| Resonance | 0.176 dB | 0.091 dB | 0.574 dB |
 
-Across the 290 sideband magnitudes the mean absolute error fell from 0.914 to 0.108 dB. The 7.7 kHz cases alone improved from 0.978 to 0.064 dB. It excludes phase, higher-order products and simultaneous CV. Mean absolute carrier errors for pitch and resonance increased from 0.016 and 0.023 dB to 0.027 dB each. The largest sideband discrepancy occurs around the transition between the two mode servos.
+Across the 290 sideband magnitudes the mean absolute error fell from 0.914 to 0.107 dB. The 7.7 kHz cases alone improved from 0.978 to 0.060 dB. It excludes phase, higher-order products and simultaneous CV. Mean absolute carrier errors for pitch and resonance increased from 0.016 and 0.023 dB to 0.027 dB each. The largest sideband discrepancy occurs around the transition between the two mode servos.
 
 ### Implementation
 
@@ -54,9 +54,9 @@ Near self-oscillation the filter takes two half steps at each internal sample an
 ## Tolerances and recovery
 
 - The [passive sweep](../reference/passives.csv) uses the 1% limits in the [v4.0a BOM](../hardware_design/Blades.xlsx). At nominal 1 kHz and resonance-cell gain 0.15, individual changes shift the BP crossing by up to 8.7 cents. The two aligned corners put R115 at one limit and R131, R132, R110, C62 and C63 at the other. They span −51.6 to +51.9 cents. R122 and R142 mainly change damping. Active cells and references are fixed. These are deterministic extremes, with no assumed distribution or random drift in the module.
-- The [temperature sweep](../reference/temperature.csv) uses full drive and fold. Between 10 and 45 °C the simulated folded output at +5 V input changes from 4.27 to 7.20 V. The RMS of the final three cycles of a 5 V peak 1 kHz sine changes from 3.49 to 6.55 V. The diode models and reverse-current adapter have temperature behavior. The VCA law and amplifier parameters are fixed. The runtime retains its 27 °C curve.
+- The [temperature sweep](../reference/temperature.csv) uses full drive and fold. Between 10 and 45 °C the simulated folded output at +5 V input changes from 4.48 to 7.44 V. The RMS of the final three cycles of a 5 V peak 1 kHz sine changes from 3.68 to 6.77 V. The diode models and reverse-current adapter have temperature behavior. The VCA law and amplifier parameters are fixed. The runtime retains its 27 °C curve.
 - The [recovery bench](../reference/recovery.csv) uses 2 kHz LP and a 0.45 V resonance port. Apply +15 and −15 V for 1 ms each, or hold a 0.2 V input and gate drive CV at −5 V for 2 ms. Return to zero stimulus at 3 ms with 1 µs transitions. Measure the last excursion beyond 1% of the level change from the settled output. Check SPICE peak and settling time at two maximum timesteps. The audio overload settles in 2.118 ms in SPICE and 2.17–2.21 ms in DSP, including resampling.
-- The original idealized op-amp clips its output at ±11 V but its internal pole reaches an artificial 7.6 kV during the negative CV gate. In a separate temporary deck a 1 Ω shunt beyond the rails limits the internal pole to 11.01 V. Gate recovery changes from 2.839 to 2.236 ms. The DSP gives 2.245–2.313 ms. Physical overload recovery remains uncertain.
+- The original idealized op-amp clips its output at ±11 V but its internal pole reaches an artificial 7.6 kV during the negative CV gate. The current default uses a 1 Ω shunt that beyond the rails limits the internal pole to 11.01 V. Gate recovery changes from 2.839 to 2.236 ms. The DSP gives 2.245–2.313 ms. Physical overload recovery remains uncertain.
 
 ## Diode charge experiment
 

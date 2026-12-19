@@ -62,6 +62,11 @@ def vendor_deck(corrected=False):
         if drive.count(original) != 1:
             raise ValueError(f'Check {part} wiring before substituting vendor model')
         drive = drive.replace(original, f'X{part} {node} common BZT585B5V1T')
+    if corrected:
+        model += b'\n' + (ROOT/'spice/models/1n4148wt.lib').read_bytes()
+        if drive.count(' d4148') != 4:
+            raise ValueError('Check folder topology')
+        drive = drive.replace(' d4148', ' fold4148')
     return model + b'\n' + drive.encode()
 
 

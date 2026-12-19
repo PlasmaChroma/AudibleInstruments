@@ -1,0 +1,14 @@
+* Experimental current-domain sensitivity model. See spice/README.md.
+* 1 V internal signal represents 1 mA. Fixed control bias in AC tests.
+.subckt vca_trial in out ctrl params: distortion=.01545
+Vsense in 0 0
+Rcontrol ctrl 0 5k
+Bcommand x 0 V={1000*i(Vsense)*exp(-3.488765*max(-.66,min(3.3,v(ctrl))))}
+* Continuous soft compression with a separate high-current knee.
+Bsoft target 0 V={v(x)*(1-distortion*v(x)*v(x)/(.036*.036+v(x)*v(x)))/pow(1+pow(abs(v(x)/.548),8),.125)}
+* Approximate Fig. 17 by interpolating pole frequency vs control voltage.
+Bpole speed 0 V={500-300*min(1,abs(v(ctrl))/.66)}
+Cstate state 0 1n
+Bcharge 0 state I={max(-.0007,min(.0007,6.283185307e-6*v(speed)*v(target,state)))}
+Gsignal 0 out state 0 .001
+.ends vca_trial

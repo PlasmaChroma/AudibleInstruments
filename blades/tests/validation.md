@@ -1,6 +1,6 @@
 # Blades DSP validation
 
-The [measurements](../reference/validation.csv) compare DSP revision `f86b6b3` against nominal circuits at 27 °C. They also include software-only stress tests. No physical Blades measurements were available. The [proposed targets](../spec/11-validation.md) are engineering goals. Treat the circuit model, especially high-frequency behavior and pot calibration, as a source of uncertainty.
+The [measurements](../reference/validation.csv) compare the DSP with the updated folder curve and routing delay against nominal circuits at 27 °C. They also include software-only stress tests. No physical Blades measurements were available. The [proposed targets](../spec/11-validation.md) are engineering goals. Treat the circuit model, especially high-frequency behavior and pot calibration, as a source of uncertainty.
 
 ## Reproduce
 
@@ -41,16 +41,16 @@ The strict run passed all 698 checks with limits. Another 188 rows are diagnosti
 
 | Test | Worst measured discrepancy |
 | --- | --- |
-| 535 patch gains over five host rates | 0.2455 dB at 6 kHz in series HP at 96 kHz |
+| 535 patch gains over five host rates | 0.2278 dB at 6 kHz in series HP at 96 kHz |
 | 40 BP oscillator pitches | 2.83 cents against the simulated oscillator |
 | 40 BP peak-to-peak amplitudes | 1.65% |
 | Natural frequency and resonant peak | 0.128% and 0.263 dB |
 | Mode, MAIN and IN 2 normal coefficients | 0.121, 0.007 and 0.047 dB |
 | Resonance CV | 0.013% of span |
-| Fold turning points | 0.289% |
+| Fold turning points | 0.196% |
 | LP sine AC RMS | 0.041 dB |
 
-- The worst full-fold nonharmonic ratio fell from −22.88 to −51.17 dB. The 384 and 768 kHz runs still differ by about 14 dB. A converged spectral reference and more signal levels are needed to isolate aliasing.
+- The worst full-fold nonharmonic ratio fell from −22.88 to −51.96 dB. The 384 and 768 kHz runs still differ by about 14 dB. A converged spectral reference and more signal levels are needed to isolate aliasing.
 - The maximum 1 kHz phase and delay differences are 26.6° and 74.4 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.59 dB. The largest THD difference is 31.85 dB at 0.1 V in single mode where the reference is below −120 dB.
 - Pitch comparisons use matched control voltages. At nominal 440 and 880 Hz, the reference oscillates at 438.42 and 874.36 Hz and DSP at 438.50 and 874.58 Hz. The trimmed voltage ratio by itself does not guarantee concert tuning. The assumed loaded frequency pot gives 590 Hz at noon versus 379 Hz from the published range. The largest knob mapping difference is 37.1%.
 - See the [modulation report](modulation.md) for SHIFT and FM conditioning, component sensitivity and finite-depth control comparisons. No listening or physical hardware comparison is included.

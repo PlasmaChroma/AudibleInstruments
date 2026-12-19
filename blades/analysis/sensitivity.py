@@ -53,6 +53,14 @@ def ambient():
         yield [temp, -dc[-1,3], dc[-1,-1], np.std(wave[-1501:-1])]
 
 
+def unbounded(devices):
+    """Reproduce the original integrator windup for comparison only."""
+    legacy, count = re.subn(r'^Bstop pole .*\n', '', devices, flags=re.M)
+    if count != 1:
+        raise ValueError('Check amplifier clamp')
+    return legacy
+
+
 def recovery(path):
     # Sustained DC carrier, gated into cutoff by patched drive CV.
     # Separately measure the response to a large bipolar audio step.
@@ -60,11 +68,8 @@ def recovery(path):
     original = model.read_text()
     for test in ('gate', 'overload', 'gate_bounded', 'overload_bounded'):
         gate = test.startswith('gate')
-        # Prevent the simulated dominant pole from integrating beyond
-        # the output rails. This is a sensitivity case only.
-        if test.endswith('_bounded'):
-            model.write_text(original.replace('Bbuffer out',
-                'Bstop pole 0 I={v(pole)-max(-11,min(11,v(pole)))}\nBbuffer out'))
+        # Preserve the original case names in reference/recovery.csv.
+        model.write_text(original if test.endswith('_bounded') else unbounded(original))
         audio = '.2' if gate else 'pwl(0 0 1m 0 1.001m 15 2m 15 2.001m -15 3m -15 3.001m 0)'
         cv = 'pwl(0 0 1m 0 1.001m -5 3m -5 3.001m 0)' if gate else '0'
         deck = model_library() + f"""Vin raw 0 {audio}

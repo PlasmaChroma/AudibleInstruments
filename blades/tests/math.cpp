@@ -33,7 +33,7 @@ int main() {
 		double x = 80.*t-56.;
 		expError = std::max(expError, std::abs(fastExp2(x)/std::exp2(x)-1.));
 		double r = 5.*t-1.;
-		gainError = std::max(gainError, std::abs(driveGain(r) - std::min(10., std::pow(std::max(0., r), 3.02))));
+		gainError = std::max(gainError, std::abs(driveGain(r) - std::min(std::pow(10., .9/.66), std::pow(std::max(0., r), 3.02))));
 		double a = .7*t, scale2 = 1. + .3*t;
 		if (i)
 			warpError = std::max(warpError, std::abs(prewarp(a, scale2)/(std::sqrt(scale2)*std::tan(a/std::sqrt(scale2)))-1.));
@@ -54,6 +54,8 @@ int main() {
 			}
 		}
 	}
+	for (int i = 0; i <= 1024; ++i)
+		assert(curve[i].input == i / 128.);
 	for (int i = 1024; i < last; ++i)
 		assert(curve[i+1].input-curve[i].input > 1./16.);
 	Drive drive;

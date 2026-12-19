@@ -23,7 +23,8 @@ R41 half 0 5.1k
 R33 audio input 30k
 R36 input hf 510
 C21 hf 0 560p
-XIC4D input tia gaincv v2164
+* Negative limit from the 2 kHz V2164 scope sweep. See spice/README.md.
+XIC4D input tia gaincv v2164 mincv=-0.9
 XIC2C 0 tia clip opa167x
 R24 tia clip 30k
 C12 tia clip 18p

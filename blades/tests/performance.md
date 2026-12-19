@@ -67,3 +67,19 @@ python3 blades/analysis/validate.py --strict
 ```
 
 The [numerical sweep](math.cpp) measured maximum relative errors of 1.25 × 10⁻¹² for exp2 and 6.42 × 10⁻⁹ for prewarping. Maximum absolute errors were 1.15 × 10⁻¹⁰ for drive gain and 1.78 × 10⁻¹⁵ V for limiter interpolation with the release math flags. The separate [audio comparison](../analysis/compare_performance.py) compares b96abad and b5927de and drives a one-second modulated two-tone patch, including input switching, at five host rates. The largest sample difference across all three outputs was 1.27 × 10⁻¹⁰ V. These bounds describe the tested inputs. Free-running oscillators can accumulate phase differences over time.
+
+## Board model update
+
+The fitted folder uses the same table dimensions. The first 1024 intervals
+have an exact width of 1/128 V. Multiply by 128 there and keep the division
+in the logarithmic tail. The routing coefficient is set during initialization.
+No TI or experimental VCA solver runs on the audio thread.
+
+The [headless mono benchmark](../reference/cpu-board.csv) compares 9dc1347
+and the revised plugin. Four passes per version used core 7, alternating
+ABBA and BAAB with A as the earlier build. Each result is the median of
+five timed batches. Across six cases the average changed from 6.31% to
+6.25% of a single thread. The 48 kHz default went from 4.68% to 4.56%.
+At 96 kHz with all controls changing, the mean rose from 8.82% to 8.90%.
+Other simulations ran concurrently, so these small differences do not
+establish a speedup. Use the paired runs for comparison within this session.

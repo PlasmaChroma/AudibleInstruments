@@ -18,6 +18,6 @@ Here || means parallel resistance. Verify the electrical endpoints before choosi
 
 ## Simulated anchors
 
-Use [corrected checkpoints](../reference/corrected-zener/) for absolute comparisons with the local model available. At +5 V DC, full drive and fold, IC2A is +5.718 V. Small-signal gain near 43% drive in clip mode is 0.9902. The [portable baseline](../reference/) and [uncorrected comparison](../reference/vendor-zener/) have different limiting curves. Keep them separately identified.
+Use [corrected checkpoints](../reference/corrected-zener/) for absolute comparisons with the local model available. At +5 V DC, full drive and fold, IC2A is +5.943 V. Small-signal gain near 43% drive in clip mode is 0.9902. The [portable baseline](../reference/) and [uncorrected comparison](../reference/vendor-zener/) have different limiting curves. Keep them separately identified.
 
 Sweep drive, electrical fold fraction, patched CV and DC offset. Check positive and negative turns, slopes, peak levels, symmetry, harmonics and response to a CV step. Include input levels below the first turn and above the clipping knee. Test idle-to-signal recovery after negative CV.

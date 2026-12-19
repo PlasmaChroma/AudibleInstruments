@@ -1,0 +1,3 @@
+* Typical 25 C forward curve fit and zero-bias capacitance, onsemi
+* 1N914BWT/D Fig. 1. RS and TT retained from the generic switching diode.
+.model fold4148 d(is=3.057n n=1.85452 rs=.65 cjo=.567p vj=1 m=.075 tt=4n tnom=25)

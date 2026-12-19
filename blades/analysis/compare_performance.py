@@ -8,7 +8,7 @@ import numpy as np
 from validate import RATES, ROOT, WORK, db, render, signal
 
 
-def compile_probe(path, baseline):
+def compile_probe(path, baseline, current_curve=False):
     path.mkdir()
     probe = ROOT/'tests/probe.cpp'
     if baseline:
@@ -16,6 +16,10 @@ def compile_probe(path, baseline):
             out = path/'src'/name
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(subprocess.check_output(['git', 'show', baseline+':src/'+name], cwd=ROOT))
+        if current_curve:
+            # Compare algorithms with identical wavefolder calibration.
+            curve = 'src/Blades/drive_table.inc'
+            (path/curve).write_bytes((ROOT.parent/curve).read_bytes())
         source = path/'probe.cpp'
         source.write_text(probe.read_text().replace('../../src/', 'src/'))
         probe = source
@@ -23,7 +27,7 @@ def compile_probe(path, baseline):
                     probe, '-o', path/'probe'], check=True)
 
 
-def compare(original, before, adaptive, after, rate):
+def compare(original, before, adaptive, calibrated, after, rate):
     t = np.arange(rate)/rate
 
     def sine(hz):
@@ -55,9 +59,9 @@ def compare(original, before, adaptive, after, rate):
     # unchanged taps of the current engine against the same voltage limits.
     reference = render(adaptive, f, rate)
     check('modulation', fixed, reference, .03, -72)
-    check('current OUT 1', reference[0], render(after, f, rate)[0], 1e-7, -130)
+    check('current OUT 1', render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
     f[:, 13] = 1
-    check('current patched outputs', render(adaptive, f, rate)[:2],
+    check('current patched outputs', render(calibrated, f, rate)[:2],
           render(after, f, rate)[:2], 1e-7, -130)
 
     f = signal(rate)
@@ -76,7 +80,7 @@ def compare(original, before, adaptive, after, rate):
             f[:, i+3:i+6] = .5
         reference = render(adaptive, f, rate)
         check(label, render(before, f, rate), reference, volts, rms_db)
-        check('current OUT 1 '+label, reference[0], render(after, f, rate)[0], 1e-7, -130)
+        check('current OUT 1 '+label, render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
 
 
 if __name__ == '__main__':
@@ -88,6 +92,8 @@ if __name__ == '__main__':
         compile_probe(before, 'b5927de')
         adaptive = Path(folder)/'adaptive'
         compile_probe(adaptive, '681bf0d')
+        calibrated = Path(folder)/'calibrated'
+        compile_probe(calibrated, '681bf0d', current_curve=True)
         compile_probe(after, None)
         for rate in RATES:
-            compare(original, before, adaptive, after, rate)
+            compare(original, before, adaptive, calibrated, after, rate)

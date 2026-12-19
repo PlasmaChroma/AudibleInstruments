@@ -87,8 +87,8 @@ def oscillators(path):
         print('oscillator', hz, freq, amp, flush=True)
 
 
-def spice(path, deck, analysis):
-    (path / '.spiceinit').write_text('set ngbehavior=ps\n')
+def spice(path, deck, analysis, *, init=""):
+    (path / '.spiceinit').write_text('set ngbehavior=ps\n' + init)
     (path / 'patch.lib').write_text(deck)
     (path / 'compare.cir').write_text(
         'Blades validation\n.include spice/models/analog.lib\n'

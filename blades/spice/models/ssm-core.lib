@@ -1,0 +1,23 @@
+* Experimental SSM2164 Fig. 23 steering pairs and PNP mirrors.
+* MODE current approximates total quiescent tail current. The input
+* amplifier and bias network are reduced to complementary class AB sinks.
+.subckt ssmcore in out cv mode vp vn params: beta=500 gm=.1 cap=1p ratio=.1
+Rcontrol cv outer {5000*(1-ratio)}
+Router outer 0 {5000*ratio}
+Rinner inner 0 {5000*ratio*(1-ratio)}
+Q1 in outer left ncore
+Q2 mirrorL inner left ncore
+Q3 out inner right ncore
+Q4 mirrorR outer right ncore
+Q5 mirrorL mirrorL top pcore
+Q6 out mirrorL top pcore
+Q7 in mirrorR top pcore
+Q8 mirrorR mirrorR top pcore
+* Approximate the two diode drops above ground at mirror emitters.
+Vtop top 0 1.4
+.model ncore npn(is=1e-15 bf={beta} cjc={cap})
+.model pcore pnp(is=1e-15 bf={beta} cjc={cap})
+Vmode mode 0 .65
+BtailL left vn I={.5*(sqrt((30u+i(Vmode))^2+(gm*v(in))^2)+gm*v(in))}
+BtailR right vn I={.5*(sqrt((30u+i(Vmode))^2+(gm*v(in))^2)-gm*v(in))}
+.ends ssmcore

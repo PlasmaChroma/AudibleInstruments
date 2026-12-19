@@ -32,6 +32,35 @@ void driveTests() {
 	}
 }
 
+// Test the complete CV path on both channels at low audio levels.
+// The two DC outputs share the same filter and mixer gains.
+void driveCVTests() {
+	for (auto quality : {Quality::High, Quality::Balanced, Quality::Economy}) {
+		Engine e;
+		e.init(48000., quality);
+		Frame f;
+		f.patched = true;
+		for (auto& ch : f.ch) {
+			ch.audio = .001;
+			ch.pitch = 10.;
+			ch.drive = 1.;
+			ch.fold = 0.;
+			ch.resonance = .45;
+		}
+		for (double cv : {5./2.2, 2.7, 3., 5., 7., 10., 3., 5./2.2}) {
+			f.ch[1].driveCV = cv;
+			Output out;
+			for (int i = 0; i < 4800; ++i)
+				out = e.process(f);
+			double ratio = std::min(std::pow(10., .9/.66),
+				std::pow(100./62. + cv/5. - .01, 3.02))
+				/ std::pow(100./62. + 1./2.2 - .01, 3.02);
+			assert(std::abs(out.out[0]) > .001);
+			assert(std::abs(out.out[1]/out.out[0] - ratio) < .001);
+		}
+	}
+}
+
 void averageTests() {
 	// Compare the antiderivative with independent midpoint quadrature.
 	// Include sign changes, both fold knees and the constant table tail.
@@ -227,8 +256,8 @@ void responseTests(double cutoff, int steps) {
 // Measure channel 2 after cancellation of the raw and filtered signals.
 void cancellationTests() {
 	for (int rate : {48000, 96000}) {
-		for (auto test : {std::pair<double, double>{.001, .00189139},
-				{.1, .30895744}, {1., .58911492}, {5., 1.66104525}}) {
+		for (auto test : {std::pair<double, double>{.001, .0015013463},
+				{.1, .29875669}, {1., .56312586}, {5., 1.73049616}}) {
 			Engine e;
 			e.init(rate);
 			Frame f;
@@ -303,6 +332,7 @@ int main() {
 	responseTests(1000., 1);
 	responseTests(4000., 2);
 	driveTests();
+	driveCVTests();
 	averageTests();
 	routingTests();
 	for (int rate : {44100, 48000, 88200, 96000, 192000})

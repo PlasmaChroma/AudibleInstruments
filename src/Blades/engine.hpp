@@ -39,19 +39,21 @@ inline double fastExp(double x) {
 }
 
 // Cubic interpolation of the drive servo law. Use libm where the
-// interpolation stencil crosses zero. The VCA caps gain at +20 dB.
+// interpolation stencil crosses zero. Limit IC4D and its mirror to
+// the most negative control voltage in the scope data (-0.90 V).
+static constexpr double driveGainLimit = 23.101297000831593; // 10^(.90/.66)
 inline double driveGain(double x) {
 	if (!(x > 0.))
 		return 0.;
 	if (x >= 3.)
-		return 10.;
+		return driveGainLimit;
 	double pos = x * 256.;
 	int i = int(pos);
 	if (i == 0)
 		return std::pow(x, 3.02);
 	double t = pos - i;
 	const double* p = &mathData.power[i];
-	return std::min(10., p[0] + t*((p[1]-p[-1])*.5 + t*((p[-1]-2.*p[0]+p[1])*.5)
+	return std::min(driveGainLimit, p[0] + t*((p[1]-p[-1])*.5 + t*((p[-1]-2.*p[0]+p[1])*.5)
 		+ (t*t-1.)*(p[2]-3.*p[1]+3.*p[0]-p[-1])/6.));
 }
 
@@ -166,7 +168,8 @@ struct Drive {
 		const auto& a = curve[i];
 		const auto& b = curve[i + 1];
 		double dx = mag - a.input;
-		double t = dx / (b.input - a.input);
+		// The first 1024 intervals are exactly 1/128 V wide.
+		double t = i < 1024 ? dx * 128. : dx / (b.input - a.input);
 		double start = clipWeight * a.clip + foldWeight * a.fold;
 		double end = clipWeight * b.clip + foldWeight * b.fold;
 		double y = start + t * (end - start);
@@ -569,11 +572,11 @@ struct Engine {
 		driveLead = std::sqrt(.25 + std::max(0., .25 - variance)) - .5;
 
 		// Relative phase matters where the raw and filtered signals cancel.
-		// The first path leads the nominal circuit by about 3.7 us at
+		// The first path leads the nominal circuit by about 2.85 us at
 		// high rates. Subtract the drive delay already realized above
-		// from the 8.75 us effective delay inferred from the AC sweep.
+		// from the 7.90 us effective delay inferred from the AC sweep.
 		double driveDelay = 1. / driveAlpha - .5 - driveLead;
-		double samples = std::max(0., rate * 8.75e-6 - driveDelay);
+		double samples = std::max(0., rate * 7.90e-6 - driveDelay);
 		tapAllpass = (1. - samples) / (1. + samples);
 		// IC9A has a noise gain of two. C33 and C32 each shunt 62k.
 		inverterLag = rate * 2. / (2. * 3.141592653589793 * 16e6);

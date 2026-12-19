@@ -1,0 +1,8 @@
+* Coolaudio V2164 section 4, channel 4. One-pole OP275 approximation.
+.subckt converter plus minus out vp vn params: gbw=9Meg margin=1.5
+Bamp 0 pole I={.022*tanh(6.283185307*gbw*1n*v(plus,minus)/.022)}
+Rgain pole 0 {100k/(6.283185307*gbw*1n)}
+Cdom pole 0 1n
+Bstop pole 0 I={v(pole)-min(v(vp)-margin,max(v(vn)+margin,v(pole)))}
+Eout out 0 pole 0 1
+.ends converter
