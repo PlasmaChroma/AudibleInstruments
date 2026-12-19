@@ -1,6 +1,8 @@
 # Blades reference workspace
 
-[Rack implementation and tests](tests/README.md) · [DSP validation results](tests/validation.md) · [Modulation and sensitivity](tests/modulation.md) · [Engineering specification](spec/README.md) · [Blades panel and widget layout](panel/README.md)
+[Component and DSP comparison](tests/refinement.md) · [Rack implementation and tests](tests/README.md) · [DSP validation results](tests/validation.md) · [Modulation and sensitivity](tests/modulation.md) · [Engineering specification](spec/README.md) · [Blades panel and widget layout](panel/README.md)
+
+[TI amplifier comparisons](spice/README.md#board-component-comparisons) · [Folder calibration](spice/README.md#folder-diodes) · [V2164 sensitivity](spice/README.md#v2164-current-and-frequency-tests) · [Transistor model and fixture](spice/README.md#v2164-fixture-and-transistor-experiment)
 
 [SPICE baseline and reproduction instructions](spice/README.md) · [Corrected Zener model](spice/README.md#corrected-zener-comparison) · [Vendor Zener comparison](spice/README.md#optional-vendor-zener-comparison) · [Drive transfer curves](reference/drive.svg)
 
