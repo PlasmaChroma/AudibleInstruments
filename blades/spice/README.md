@@ -153,8 +153,9 @@ models. Repeat the AC analysis with different gain brackets and optional
 2 ppm in frequency and threshold at each pitch. A failed solution never
 enters the average or the reference. At nominal 18 kHz the TI threshold is
 0.844825 V versus 0.843492 V with simplified amplifiers. This verifies the
-small-signal comparison at forced controls. Large-signal TI filter response,
-coupled supply behavior and physical unit variation remain unverified.
+small-signal comparison at forced controls. The [large-signal tests](../tests/large-signal.md) compare self-oscillation,
+resonant response, saturation and recovery with the TI amplifiers. Supply
+coupling and physical unit variation remain unverified.
 
 ### Filter sensitivity to VCA phase lag
 

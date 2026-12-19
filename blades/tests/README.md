@@ -37,7 +37,7 @@ The standalone tests compare seven static drive configurations with the [correct
 
 To regenerate the compiled table, complete [vendor model setup](../spice/README.md) and run `python3 blades/analysis/drive_table.py`. The script sweeps positive input at maximum drive, divides the curve into a fine linear grid and logarithmic tail, and stores the clipped and folded voltages. The runtime mirrors the negative half. R80 mixes the two outputs after shaping. The difference between input and clipped voltage also estimates feedback diode current for the implicit filter solver.
 
-See the [DSP validation report](validation.md) for the independent circuit comparisons, transient checks, alias measurements and remaining uncertainties. The [modulation report](modulation.md) describes the control circuits, passive tolerances and recovery tests.
+See the [DSP validation report](validation.md) for the independent circuit comparisons, transient checks, alias measurements and remaining uncertainties. The [large-signal report](large-signal.md) compares the filter and output stage with the TI amplifiers. The [modulation report](modulation.md) describes the control circuits, passive tolerances and recovery tests.
 
 ## Rack voltage checks
 

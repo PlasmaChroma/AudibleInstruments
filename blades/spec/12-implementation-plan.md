@@ -19,7 +19,7 @@ and circuit investigations have progressed in parallel. No physical Blades has b
 | Area | Current evidence | Remaining work |
 | --- | --- | --- |
 | Drive and V2164 | [Component fits and overload trials](../tests/refinement.md) | Keep nominal gain and phase. Class A saturation and intrinsic phase remain provisional. |
-| Filter | [Converged reference and TI small-signal checks](../spice/README.md#board-component-comparisons) | Compare TI large-signal oscillation, distortion and recovery. |
+| Filter | [Converged reference and TI small-signal checks](../spice/README.md#board-component-comparisons) | [TI large-signal comparison](../tests/large-signal.md) supports the current filter. Check low-level harmonics against hardware when available. The nominal V2164 model omits intrinsic distortion. |
 | Cutoff and SHIFT | [PCB and trim sweep](../tests/calibration.md) | Resolved for Rack. Keep the published range and noon unison. |
 | Second channel | [Matched PCB subgraphs and unequal upper limits](../tests/calibration.md#3-channel-comparison-and-the-upper-cv-limit) | Resolved for Rack. Keep symmetric limits. The [switch comparison](../tests/calibration.md#switch-comparison) isolates the extra range in the circuit model. |
 | Routing and loads | [Trim sweeps](../tests/calibration.md#4-routing-trim) support 1 kΩ on both paths. | Check finite jack loads separately. |
