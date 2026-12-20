@@ -13,12 +13,20 @@ inline double limit(double x, double lo, double hi) {
 
 // Built when the plugin loads. All voices share these read-only tables.
 struct MathData {
-	double exponential[2049], power[770];
+	double exponential[2049];
+	struct Cubic { double a, b, c, d; };
+	Cubic gain[768];
 	MathData() {
 		for (int i = 0; i <= 2048; ++i)
 			exponential[i] = std::exp2((i-1536)/32.);
+		double power[770];
 		for (int i = 0; i < 770; ++i)
 			power[i] = std::pow(i/256., 3.02);
+		for (int i = 1; i < 768; ++i) {
+			const double* p = power+i;
+			double d = (p[2]-3.*p[1]+3.*p[0]-p[-1])/6.;
+			gain[i] = {p[0], (p[1]-p[-1])*.5-d, (p[-1]-2.*p[0]+p[1])*.5, d};
+		}
 	}
 };
 
@@ -52,9 +60,8 @@ inline double driveGain(double x) {
 	if (i == 0)
 		return std::pow(x, 3.02);
 	double t = pos - i;
-	const double* p = &mathData.power[i];
-	return std::min(driveGainLimit, p[0] + t*((p[1]-p[-1])*.5 + t*((p[-1]-2.*p[0]+p[1])*.5)
-		+ (t*t-1.)*(p[2]-3.*p[1]+3.*p[0]-p[-1])/6.));
+	const auto& p = mathData.gain[i];
+	return std::min(driveGainLimit, p.a + t*(p.b + t*(p.c + t*p.d)));
 }
 
 struct CurvePoint {
@@ -83,12 +90,20 @@ struct CurveData {
 		Pair start, halfSlope, first, second;
 	};
 	Segment segments[last+1] = {};
-	double junction[last+1] = {};
+	struct Junction {
+		double clip, charge, drop;
+	};
+	Junction junction[last+1] = {};
+	// Coarse zero-order estimate for small capacitances. This only
+	// chooses a candidate segment, never the solved voltage.
+	double predictorCharge[512] = {};
 	CurveData() {
+		for (int i = 0; i < 512; ++i)
+			predictorCharge[i] = charge((i+.5)/64.);
 		for (int i = 1; i <= last; ++i) {
 			const auto& a = curve[i-1];
 			const auto& b = curve[i];
-			junction[i] = charge(b.clip);
+			junction[i] = {b.clip, charge(b.clip), b.input - b.clip};
 			double h = b.input - a.input;
 			auto& left = segments[i-1];
 			auto& right = segments[i];
@@ -160,6 +175,10 @@ struct Drive {
 
 	void setRatio(double ratio, double fold) {
 		gain = driveGain(ratio);
+		setFold(fold);
+	}
+
+	void setFold(double fold) {
 		if (fold == lastFold)
 			return;
 		lastFold = fold;
@@ -276,19 +295,26 @@ inline double limiter(double u, double k, double cap = 0.) {
 		return 2. * u / (d + std::sqrt(d*d + .56*x));
 	}
 	auto residual = [k, cap](int i) {
-		return curve[i].clip + cap * areas.junction[i] + k * (curve[i].input - curve[i].clip);
+		const auto& p = areas.junction[i];
+		return p.clip + cap * p.charge + k * p.drop;
 	};
 	int lo = 0, hi = last;
 	// Predict only the interval. Check its boundaries using the original
 	// residual, then try the adjacent interval or bisect the remaining range.
 	if (x < 8. && k >= 0. && k <= 2.) {
-		double d = 1. + cap - .14*x;
-		double pos = cap == 0. ? x : 2.*x/(d + std::sqrt(d*d + .56*x));
-		int i = areas.predict(pos, k);
+		double pos;
+		if (cap < .025)
+			pos = x - cap * areas.predictorCharge[int(x*64.)];
+		else {
+			double d = 1. + cap - .14*x;
+			pos = 2.*x/(d + std::sqrt(d*d + .56*x));
+		}
+		// Below the knee the table is nearly linear with 128 steps/V.
+		int i = pos < 2.75 ? int(pos*128.) : areas.predict(pos, k);
 		double a = residual(i), b = residual(i+1);
 		if (x >= a && (x <= b || i == last-1)) {
-			lo = i;
-			hi = i+1;
+			double t = std::min(1., (x - a)/(b - a));
+			return std::copysign(areas.junction[i].clip + t*(areas.junction[i+1].clip - areas.junction[i].clip), u);
 		}
 		else if (x < a) {
 			hi = i;
@@ -321,45 +347,57 @@ inline double outputCoefficient(double rate) {
 struct OutputIndex {
 	static constexpr int count = 9;
 	double rates[count] = {44100., 48000., 88200., 96000., 120000., 132300., 144000., 176400., 192000.};
-	unsigned short grid[count][4096];
+	struct Entry {
+		double start, clip, slope;
+	};
+	struct Grid {
+		unsigned short index[4096];
+		Entry entries[last+1];
+	};
+	Grid grid[count];
 	OutputIndex() {
 		for (int r = 0; r < count; ++r) {
 			double k = 2. * outputCoefficient(rates[r]);
+			auto voltage = [k](int i) {
+				return curve[i].clip + k*(curve[i].input - curve[i].clip);
+			};
+			auto& table = grid[r];
+			for (int j = 0; j < last; ++j) {
+				double x = voltage(j);
+				double slope = (curve[j+1].clip - curve[j].clip)/(voltage(j+1) - x);
+				table.entries[j] = {x, curve[j].clip, slope};
+			}
+			table.entries[last] = {voltage(last), curve[last].clip, 0.};
 			int i = 0;
 			for (int j = 0; j < 4096; ++j) {
-				while (i+1 < last && curve[i+1].clip + k*(curve[i+1].input-curve[i+1].clip) <= j/512.)
+				while (i+1 < last && table.entries[i+1].start <= j/512.)
 					++i;
-				grid[r][j] = i;
+				table.index[j] = i;
 			}
 		}
 	}
-	const unsigned short* find(double rate) const {
+	const Grid* find(double rate) const {
 		for (int r = 0; r < count; ++r)
 			if (rates[r] == rate)
-				return grid[r];
+				return &grid[r];
 		return nullptr;
 	}
 };
 
 static const OutputIndex outputIndex;
 
-inline double outputLimiter(double u, double k, const unsigned short* grid) {
+inline double outputLimiter(double u, double k, const OutputIndex::Grid* grid) {
 	double x = std::abs(u);
 	if (x < 1.)
 		return u;
 	if (!grid || !(x < 8.))
 		return limiter(u, k);
-	int i = grid[int(512.*x)];
-	auto voltage = [k](int j) {
-		return curve[j].clip + k*(curve[j].input - curve[j].clip);
-	};
-	// At these rates adjacent segment voltages differ by more than
-	// 1/512 V, so a bucket can contain at most one breakpoint.
-	if (x > voltage(i+1))
-		++i;
-	double a = voltage(i);
-	double t = (x-a)/(voltage(i+1)-a);
-	return std::copysign(curve[i].clip + t*(curve[i+1].clip - curve[i].clip), u);
+	// The buckets are narrower than the smallest segment voltage
+	// at these rates. At most one forward correction is needed.
+	int i = grid->index[int(512.*x)];
+	const auto* point = &grid->entries[i];
+	point += x > point[1].start;
+	return std::copysign(point->clip + (x-point->start)*point->slope, u);
 }
 
 // scale * tan(a/scale) through degree 11 at normal oversampling rates.
@@ -372,13 +410,33 @@ inline double prewarp(double a, double scale2) {
 	return a * (1. + t*(1./3. + t*(2./15. + t*(17./315. + t*(62./2835. + t*1382./155925.)))));
 }
 
-struct Filter {
-	double zBP = 0., zLP = 0., meanBP = 0., meanLP = 0.;
-	double g = 0., inv = 1., cap = 0., bp = 0.;
-	const unsigned short* grid = nullptr;
-	double outputState = 0., outputGain = 0., outputRate = 0., lastLP = 0., lastDelta = 0.;
+// Only these values depend solely on controls. Integrators, limiter
+// histories and the oscillator seed transition belong to each voice.
+struct FilterSettings {
+	double g = 0., inv = 1., cap = 0.;
 	Morph mode;
 	bool oscillating = false, single = false;
+};
+
+struct Filter : FilterSettings {
+	double zBP = 0., zLP = 0., meanBP = 0., meanLP = 0.;
+	double bp = 0.;
+	const OutputIndex::Grid* grid = nullptr;
+	double outputState = 0., outputGain = 0., outputRate = 0., lastLP = 0., lastDelta = 0.;
+
+	void setRate(double rate) {
+		outputRate = rate;
+		grid = outputIndex.find(rate);
+		outputGain = outputCoefficient(rate);
+	}
+
+	void follow(const FilterSettings& next) {
+		if (next.cap != cap)
+			zBP += (next.cap - cap) * charge(bp);
+		if (next.oscillating && !oscillating)
+			zBP += 1e-5;
+		static_cast<FilterSettings&>(*this) = next;
+	}
 
 	void set(double hz, double resonance, double morph, double rate, double cv = 0.) {
 		hz = limit(hz, .1, std::min(24114., rate * .42));
@@ -399,11 +457,8 @@ struct Filter {
 		inv = 1. / (1. + g * (g + damping));
 		mode = Morph(morph, cv);
 		// R153 sees C86 in parallel with four 200 pF junctions in series.
-		if (rate != outputRate) {
-			outputRate = rate;
-			grid = outputIndex.find(rate);
-			outputGain = outputCoefficient(rate);
-		}
+		if (rate != outputRate)
+			setRate(rate);
 		// Seed a silent oscillator once when it crosses into negative damping.
 		if (damping < 0. && !oscillating)
 			zBP += 1e-5;
@@ -471,6 +526,36 @@ struct Output {
 
 // Interpolate the host control stream before the internal circuit solve.
 // Six equally spaced samples, evaluated between the two central taps.
+struct Weights {
+	double w[6];
+	Weights(double t = 0.) {
+		double a = (t+2.)*(t+1.), b = t*(t-1.), c = (t-2.)*(t-3.);
+		w[0] = -b*c*(t+1.)/120.;
+		w[1] = b*c*(t+2.)/24.;
+		w[2] = -a*c*(t-1.)/12.;
+		w[3] = a*c*t/12.;
+		w[4] = -a*b*(t-3.)/24.;
+		w[5] = a*b*(t-2.)/120.;
+	}
+};
+
+// Fixed conversion visits up to 80 fractional phases. The integer
+// converters use at most 15 ticks, with one common bank per factor.
+static constexpr int maxSteps = 15;
+struct PhaseBank {
+	Weights fixed88[80], fixed96[3], integer[maxSteps*(maxSteps+1)/2];
+	PhaseBank() {
+		for (int i = 0; i < 80; ++i)
+			fixed88[i] = Weights(.5 + i/80.);
+		for (int i = 0; i < 3; ++i)
+			fixed96[i] = Weights(.5 + i/3.);
+		for (int n = 1; n <= maxSteps; ++n)
+			for (int j = 0; j < n; ++j)
+				integer[n*(n-1)/2+j] = Weights(double(j)/n);
+	}
+};
+static const PhaseBank phases;
+
 struct Control {
 	double x[6] = {};
 	int pending = 0;
@@ -492,13 +577,14 @@ struct Control {
 		}
 	}
 
-	double at(double t) const {
+	double at(const Weights& phase) const {
 		if (!pending)
 			return x[5];
-		double a = (t+2.)*(t+1.), b = t*(t-1.), c = (t-2.)*(t-3.);
-		return b*c*((t+2.)*x[1]/24. - (t+1.)*x[0]/120.)
-			+ a*c*(t*x[3] - (t-1.)*x[2])/12.
-			+ a*b*((t-2.)*x[5]/120. - (t-3.)*x[4]/24.);
+		// The integer phase lands exactly on the third tap.
+		if (phase.w[2] == 1.)
+			return x[2];
+		const double* w = phase.w;
+		return (w[0]*x[0] + w[1]*x[1]) + (w[2]*x[2] + w[3]*x[3]) + (w[4]*x[4] + w[5]*x[5]);
 	}
 };
 
@@ -551,9 +637,42 @@ struct FixedState {
 	int phase = 0, cursor = 0;
 };
 
+// SharedMix leaves pitch, resonance and SHIFT local to each voice.
+enum class ControlSource { Local, Shared, SharedMix };
+
+// One entry per internal audio tick, consumed in the same host frame.
+struct ControlStep {
+	FilterSettings filter[2];
+	double gain[2], fold[2], mix, series;
+};
+
+// Run the three identical output filter cascades together. The Shelves
+// section template can use the same coefficients for all three outputs.
+struct OutputTaps {
+	double a, b, main;
+	OutputTaps(double x = 0.) : a(x), b(x), main(x) {}
+	OutputTaps(double a, double b, double main) : a(a), b(b), main(main) {}
+	OutputTaps& operator+=(OutputTaps x) {
+		a += x.a;
+		b += x.b;
+		main += x.main;
+		return *this;
+	}
+	OutputTaps& operator-=(OutputTaps x) {
+		a -= x.a;
+		b -= x.b;
+		main -= x.main;
+		return *this;
+	}
+	friend OutputTaps operator*(double gain, OutputTaps x) {
+		return {gain*x.a, gain*x.b, gain*x.main};
+	}
+};
+
 struct Engine {
 	Conversion conversion = Conversion::Normal;
 	const FixedBank* bank = nullptr;
+	const Weights* weights = nullptr;
 	FixedState fixed;
 	int factor = 1;
 	double rate = 0., driveAlpha = 0.;
@@ -572,7 +691,7 @@ struct Engine {
 	double driven[2] = {};
 	Filter filters[2];
 	RateFilter<shelves::UpsamplingAAFilter<double>> up[2];
-	RateFilter<shelves::DownsamplingAAFilter<double>> down[3];
+	RateFilter<shelves::DownsamplingAAFilter<OutputTaps>> down;
 
 	void init(double sampleRate, Quality quality = Quality::High) {
 		conversion = conversionFor(sampleRate, quality);
@@ -584,8 +703,10 @@ struct Engine {
 		else if (conversion == Conversion::Native)
 			factor = 1;
 		rate = sampleRate * factor;
+		weights = phases.integer + factor*(factor-1)/2;
 		if (conversion == Conversion::Fixed) {
 			bank = sampleRate == 88200. ? &fixed88 : &fixed96;
+			weights = sampleRate == 88200. ? phases.fixed88 : phases.fixed96;
 			fixed = FixedState{};
 			rate = 144000.;
 		}
@@ -621,12 +742,12 @@ struct Engine {
 		for (int i = 0; i < 2; ++i) {
 			controls[i] = ChannelControls{};
 			filters[i] = Filter{};
+			filters[i].setRate(rate);
 			driven[i] = 0.;
 			drives[i] = Drive{};
 			up[i].init(sampleRate, true, conversion);
 		}
-		for (auto& f : down)
-			f.init(sampleRate, false, conversion);
+		down.init(sampleRate, false, conversion);
 	}
 
 	double channel(int i, Drive& drive, double x) {
@@ -661,9 +782,81 @@ struct Engine {
 		return mixer(feed, normalState) * (30. / 31.); // R194 into R34
 	}
 
-	Output process(const Frame& incoming) {
+	// When a polyphonic CV is connected, detach before any voice advances.
+	// The fixed-rate input delay and audio history always run independently.
+	void detachTuning(const Engine& leader) {
+		for (int i = 0; i < 2; ++i) {
+			controls[i].pitch = leader.controls[i].pitch;
+			controls[i].res = leader.controls[i].res;
+			controls[i].cutoff = leader.controls[i].cutoff;
+			controls[i].resonance = leader.controls[i].resonance;
+			oldPitch[i] = leader.oldPitch[i];
+			oldRes[i] = leader.oldRes[i];
+		}
+	}
+
+	void detachMix(const Engine& leader) {
+		routing = leader.routing;
+		topology = leader.topology;
+		main = leader.main;
+		raw = leader.raw;
+		for (int i = 0; i < 2; ++i) {
+			controls[i].drive = leader.controls[i].drive;
+			controls[i].mode = leader.controls[i].mode;
+			controls[i].a = leader.controls[i].a;
+			controls[i].c = leader.controls[i].c;
+			controls[i].gain = leader.controls[i].gain;
+			oldGain[i] = leader.oldGain[i];
+			oldFold[i] = leader.oldFold[i];
+		}
+	}
+
+	// Called only after a run of common controls long enough to flush
+	// the fixed delay and interpolation windows. The recursive states
+	// must also agree exactly before voices can share future updates.
+	bool sameMix(const Engine& other) const {
+		if ((conversion == Conversion::Fixed && fixed.phase != other.fixed.phase) ||
+			raw.inverse != other.raw.inverse ||
+			main.inverse != other.main.inverse || topology.state != other.topology.state)
+			return false;
+		for (int i = 0; i < 2; ++i) {
+			const auto& a = controls[i];
+			const auto& b = other.controls[i];
+			if (a.a.inverse != b.a.inverse || a.c.inverse != b.c.inverse ||
+				a.gain.inverse != b.gain.inverse || oldGain[i] != other.oldGain[i] || oldFold[i] != other.oldFold[i])
+				return false;
+		}
+		return true;
+	}
+
+	bool sameTuning(const Engine& other) const {
+		for (int i = 0; i < 2; ++i) {
+			if (controls[i].cutoff.state != other.controls[i].cutoff.state ||
+				controls[i].resonance.state != other.controls[i].resonance.state ||
+				oldPitch[i] != other.oldPitch[i] || oldRes[i] != other.oldRes[i])
+				return false;
+		}
+		return true;
+	}
+
+	void tune(int i, const Weights& t, bool shift) {
+		auto& ctl = controls[i];
+		double voltage = ctl.pitch.at(t);
+		if (i == 1 && shift)
+			voltage += oldPitch[0] - .5*std::log2(8.*18000.);
+		double pitch = ctl.cutoff.process(voltage, pitchAlpha, !configured);
+		double res = ctl.resonance.process(ctl.res.at(t), resAlpha, !configured);
+		if (!configured || pitch != oldPitch[i] || res != oldRes[i]) {
+			filters[i].set(fastExp2(limit(pitch, -4., 15.)), res, 0., rate);
+			oldPitch[i] = pitch;
+			oldRes[i] = res;
+		}
+	}
+
+	template<ControlSource source = ControlSource::Local>
+	Output process(const Frame& incoming, ControlStep* steps = nullptr) {
 		if (conversion == Conversion::Native)
-			return render<Conversion::Native>(incoming);
+			return render<Conversion::Native, source>(incoming, steps);
 		if (conversion == Conversion::Fixed) {
 			// The input FIR lags by 7.5 frames. Control::at already
 			// delays by three frames, so add five and advance by 0.5.
@@ -675,13 +868,15 @@ struct Engine {
 			for (int i = 0; i < 2; ++i)
 				fixed.input[i].push(incoming.ch[i].audio);
 			secondActive |= incoming.ch[1].audio != 0.;
-			return render<Conversion::Fixed>(fixed.delay[fixed.cursor]);
+			return render<Conversion::Fixed, source>(fixed.delay[fixed.cursor], steps);
 		}
-		return render<Conversion::Normal>(incoming);
+		return render<Conversion::Normal, source>(incoming, steps);
 	}
 
-	template<Conversion path>
-	Output render(const Frame& frame) {
+	template<Conversion path, ControlSource source = ControlSource::Local>
+	Output render(const Frame& frame, ControlStep* steps = nullptr) {
+		const bool follow = source != ControlSource::Local;
+		const bool ownTuning = source != ControlSource::Shared;
 		Output output;
 		// An unused second jack needs no upsampling until the first input
 		// sample. Keep processing after that to preserve the filter history.
@@ -689,45 +884,70 @@ struct Engine {
 		for (int i = 0; i < 2; ++i) {
 			const auto& c = frame.ch[i];
 			auto& ctl = controls[i];
-			ctl.drive.push(Drive::request(c.drive, c.driveCV), !configured);
-			ctl.pitch.push(c.pitch, !configured);
-			ctl.res.push(c.resonance, !configured);
-			ctl.mode.push(Morph::request(c.mode, c.modeCV), !configured);
+			if (!follow) {
+				ctl.drive.push(Drive::request(c.drive, c.driveCV), !configured);
+				ctl.mode.push(Morph::request(c.mode, c.modeCV), !configured);
+			}
+			if (ownTuning) {
+				ctl.pitch.push(c.pitch, !configured);
+				ctl.res.push(c.resonance, !configured);
+			}
 		}
-		routing.push(Routing::request(frame.routing, frame.routingCV), !configured);
+		if (!follow)
+			routing.push(Routing::request(frame.routing, frame.routingCV), !configured);
 		const bool fractional = path == Conversion::Fixed;
 		const bool native = path == Conversion::Native;
 		int end = fractional ? bank->ticks : native ? 1 : factor;
 		int step = fractional ? bank->step : 1;
 		int j = fractional ? fixed.phase : 0;
 		for (; j < end; j += step) {
-			double t = double(j)/end + (fractional ? .5 : 0.);
-			double q = topology.process(routing.at(t), routeAlpha, !configured);
-			double mix = 1. - main.process(q, 2.*servoStep, !configured);
-			double series = 1. - raw.process(2.*q, servoStep, !configured);
-			for (int i = 0; i < 2; ++i) {
-				auto& ctl = controls[i];
-				double gain = ctl.gain.process(ctl.drive.at(t), 2.*servoStep/3.02, !configured, 10.);
-				double fold = frame.ch[i].fold;
-				if (!configured || oldGain[i] != gain || oldFold[i] != fold) {
-					double taper = configured && oldFold[i] == fold ? drives[i].lastFold : (std::pow(81., fold)-1.)/80.;
-					drives[i].setRatio(gain, taper);
-					oldGain[i] = gain;
-					oldFold[i] = fold;
+			double mix, series;
+			const Weights& t = weights[j];
+			if (follow) {
+				mix = steps->mix;
+				series = steps->series;
+				for (int i = 0; i < 2; ++i) {
+					auto& drive = drives[i];
+					drive.gain = steps->gain[i];
+					drive.setFold(steps->fold[i]);
+					if (ownTuning) {
+						tune(i, t, frame.shift);
+						filters[i].mode = steps->filter[i].mode;
+					}
+					else
+						filters[i].follow(steps->filter[i]);
 				}
-				double voltage = ctl.pitch.at(t);
-				if (i == 1 && frame.shift)
-					voltage += oldPitch[0] - .5*std::log2(8.*18000.);
-				double pitch = ctl.cutoff.process(voltage, pitchAlpha, !configured);
-				double res = ctl.resonance.process(ctl.res.at(t), resAlpha, !configured);
-				if (!configured || pitch != oldPitch[i] || res != oldRes[i]) {
-					filters[i].set(fastExp2(limit(pitch, -4., 15.)), res, 0., rate);
-					oldPitch[i] = pitch;
-					oldRes[i] = res;
+				++steps;
+			}
+			else {
+				double q = topology.process(routing.at(t), routeAlpha, !configured);
+				mix = 1. - main.process(q, 2.*servoStep, !configured);
+				series = 1. - raw.process(2.*q, servoStep, !configured);
+				for (int i = 0; i < 2; ++i) {
+					auto& ctl = controls[i];
+					double gain = ctl.gain.process(ctl.drive.at(t), 2.*servoStep/3.02, !configured, 10.);
+					double fold = frame.ch[i].fold;
+					if (!configured || oldGain[i] != gain || oldFold[i] != fold) {
+						double taper = configured && oldFold[i] == fold ? drives[i].lastFold : (std::pow(81., fold)-1.)/80.;
+						drives[i].setRatio(gain, taper);
+						oldGain[i] = gain;
+						oldFold[i] = fold;
+					}
+					tune(i, t, frame.shift);
+					double w = ctl.mode.at(t);
+					filters[i].mode.set(ctl.a.process(w-1., servoStep, !configured),
+						ctl.c.process(w-.02, servoStep, !configured));
 				}
-				double w = ctl.mode.at(t);
-				filters[i].mode.set(ctl.a.process(w-1., servoStep, !configured),
-					ctl.c.process(w-.02, servoStep, !configured));
+				if (steps) {
+					steps->mix = mix;
+					steps->series = series;
+					for (int i = 0; i < 2; ++i) {
+						steps->gain[i] = drives[i].gain;
+						steps->fold[i] = drives[i].lastFold;
+						steps->filter[i] = filters[i];
+					}
+					++steps;
+				}
 			}
 			configured = true;
 			double x, y;
@@ -754,9 +974,12 @@ struct Engine {
 				fixed.output[2].push(mainOut);
 			}
 			else {
-				output.out[0] = native ? a : down[0].Process(a);
-				output.out[1] = native ? b : down[1].Process(b);
-				output.main = native ? mainOut : down[2].Process(mainOut);
+				OutputTaps taps(a, b, mainOut);
+				if (!native)
+					taps = down.Process(taps);
+				output.out[0] = taps.a;
+				output.out[1] = taps.b;
+				output.main = taps.main;
 			}
 			for (int i = 0; i < 2; ++i)
 				output.level[i] = std::max(output.level[i], std::abs(driven[i]));

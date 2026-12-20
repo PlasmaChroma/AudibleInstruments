@@ -1,6 +1,6 @@
 # Blades prototype and tests
 
-[Module and panel wiring](../../src/Blades.cpp) · [Standalone engine](../../src/Blades/engine.hpp) · [Rack and circuit audit](rack-audit.md) · [Engineering targets](../spec/README.md) · [CPU and numerical benchmarks](performance.md)
+[Module and panel wiring](../../src/Blades.cpp) · [Standalone engine](../../src/Blades/engine.hpp) · [Rack and circuit audit](rack-audit.md) · [Engineering targets](../spec/README.md) · [CPU and numerical benchmarks](performance.md) · [Polyphonic benchmarks](polyphony.md)
 
 This implementation uses the corrected 27 °C drive reference and a nonlinear filter with a voltage-dependent charge model. Both channels share one set of component values. By default the engine runs the series path at the Shelves oversampling rate (3× at 44.1/48 kHz, 2× at 88.2/96 kHz, 1× at 176.4/192 kHz). Pitch, resonance, drive, mode and routing use interpolated controls at the oversampling rate. The core uses [one or two integration steps](performance.md#adaptive-integration) per internal sample, depending on cutoff and resonance. The SHIFT tooltip shows semitones relative to filter 1. Rack bypass connects each input to its individual output and IN 1 to MAIN.
 

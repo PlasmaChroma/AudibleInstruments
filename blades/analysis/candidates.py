@@ -36,7 +36,11 @@ struct CurveData {''')
         # direct drive lookup. Preserve the original limiter junction table.
         engine = engine.replace('const auto& a = curve[i-1];\n\t\t\tconst auto& b = curve[i];',
                                 'const auto& a = trial[i-1];\n\t\t\tconst auto& b = trial[i];')
-        engine = engine.replace('junction[i] = charge(b.clip);', 'junction[i] = charge(curve[i].clip);')
+        # Only the drive curve changes. Keep both copies of the BP
+        # residual on the original curve for the fast and fallback solves.
+        engine = engine.replace('junction[i] = {b.clip, charge(b.clip), b.input - b.clip};',
+                                'junction[i] = {curve[i].clip, charge(curve[i].clip), curve[i].input - curve[i].clip};')
+        assert 'junction[i] = {curve[i].clip' in engine
         assert 'const auto& b = trial[i];' in engine
     if name == 'phase':
         # Test the change in damping slope derived from IC16 transistor

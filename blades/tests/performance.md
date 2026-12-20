@@ -1,5 +1,7 @@
 # Blades CPU and numerical checks
 
+For the latest CPU measurements including independent per-voice CV, see the [polyphonic benchmarks](polyphony.md). The timings below describe earlier builds.
+
 The [benchmark](benchmark.cpp) loads the built plugin through a headless Rack SDK host. Raw timings for [the original at b96abad](../reference/cpu-before.csv) and [the optimized engine](../reference/cpu-after.csv) include minimum, median and maximum batch times as percentages of one thread's real-time budget. A result of 100% means processing one second of audio took one second. Each Blades voice includes two complete filter paths.
 
 ## Adaptive integration
@@ -48,7 +50,7 @@ Sampling a standalone 48 kHz default patch with SIGPROF placed about two thirds 
 - The drive tail uses a coarse index and one correction. The drive antiderivative retains the preceding endpoint and recomputes it when fold weights change. Input 2 skips its upsampler until the first nonzero sample. After that it retains normal filter history.
 - A 1/32-octave table and a local fourth-degree polynomial evaluate powers of two, with library fallback outside the table. Drive gain uses cubic interpolation. The tangent expansion includes terms through degree 11 and falls back to the library beyond its tested interval. Compiler flags, oversampling factors and solver step counts are unchanged.
 - New read-only tables add about 130 KiB shared across voices. They are initialized at plugin load. No table construction or allocation is required in the audio callback.
-- Further work could share coefficient calculations across voices receiving identical mono CV, subject to preserving each voice's control history when cables change. SIMD across voices is also worth measuring. The independent nonlinear search paths make the speedup uncertain. Ripples TPT's four-lane scaling gives a useful reference.
+- [Control sharing](polyphony.md) now preserves individual voice histories when cables change. Independent nonlinear searches still complicate SIMD across voices.
 
 ## Reproduce
 

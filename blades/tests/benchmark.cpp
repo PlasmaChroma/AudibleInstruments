@@ -28,7 +28,8 @@ struct Patch {
 
 int main(int argc, char** argv) {
 	bool mono = argc == 2 && std::strcmp(argv[1], "--mono") == 0;
-	bool quality = argc == 2 && std::strcmp(argv[1], "--quality") == 0;
+	bool poly = argc == 2 && std::strcmp(argv[1], "--poly") == 0;
+	bool quality = poly || (argc == 2 && std::strcmp(argv[1], "--quality") == 0);
 	if (argc != 1 && !mono && !quality)
 		return 1;
 #ifdef __SSE__
@@ -54,7 +55,9 @@ int main(int argc, char** argv) {
 		ctx.engine->setSampleRate(rate);
 		if (ctx.engine->getSampleRate() != rate)
 			throw std::runtime_error("Wrong engine rate");
-		for (int mode : {0, 1, 2}) for (int voices : {1, 4, 8, 16}) for (auto p : patches) {
+		for (int mode = 0; mode < (poly ? 5 : 3); ++mode) for (int voices : {1, 4, 8, 16}) for (auto p : patches) {
+			if (poly && (voices == 8 || (voices == 1 && mode >= 3)))
+				continue;
 			if (quality != (p.quality != nullptr))
 				continue;
 			if (mono && (voices != 1 || p.model != modelBlades))
@@ -77,13 +80,13 @@ int main(int argc, char** argv) {
 				port.channels = 1;
 			m->inputs[p.audio].channels = voices;
 			if (mode) {
-				m->inputs[p.pitch].channels = 1;
+				m->inputs[p.pitch].channels = mode == 3 ? voices : 1;
 				if (p.model == modelBlades)
 					m->inputs[3].channels = 1;
 			}
-			if (mode == 2) {
+			if (mode == 2 || mode == 4) {
 				for (int k = 2; k < 13; ++k)
-					m->inputs[k].channels = 1;
+					m->inputs[k].channels = mode == 4 ? voices : 1;
 				for (int k : {10, 11, 12, 13, 15})
 					m->params[k].setValue(.75f);
 			}
@@ -92,15 +95,17 @@ int main(int argc, char** argv) {
 					int i = args.frame & 4095;
 					for (int c = 0; c < voices; ++c)
 						m->inputs[p.audio].setVoltage(5*wave[(i*37+c*239)&4095], c);
-					if (mode == 1) {
+					if (mode == 1 || mode == 3) {
 						float v = 2*wave[(i*7)&4095];
-						m->inputs[p.pitch].setVoltage(v);
+						for (int c = 0; c < (mode == 3 ? voices : 1); ++c)
+							m->inputs[p.pitch].setVoltage(v + .03f*c, c);
 						if (p.model == modelBlades)
 							m->inputs[3].setVoltage(v);
 					}
-					if (mode == 2)
+					if (mode == 2 || mode == 4)
 						for (int k = 2; k < 13; ++k)
-							m->inputs[k].setVoltage(2*wave[(i*(k*3+1))&4095]);
+							for (int c = 0; c < (mode == 4 ? voices : 1); ++c)
+								m->inputs[k].setVoltage(2*wave[(i*(k*3+1)+c*137)&4095], c);
 					m->process(args);
 				}
 			};
@@ -117,7 +122,8 @@ int main(int argc, char** argv) {
 			}
 			std::sort(times.begin(), times.end());
 			std::printf("%s,%d,%s,%d,%.3f,%.3f,%.3f\n", p.name, rate,
-				mode == 0 ? "default" : mode == 1 ? "pitch" : "all", voices, times[2], times[0], times[4]);
+				mode == 0 ? "default" : mode == 1 ? "pitch" : mode == 2 ? "all" :
+				mode == 3 ? "poly-pitch" : "poly-all", voices, times[2], times[0], times[4]);
 			std::fflush(stdout);
 		}
 	}

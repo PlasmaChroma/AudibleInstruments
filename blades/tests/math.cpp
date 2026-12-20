@@ -26,7 +26,32 @@ double reference(double x, double k, double cap) {
 	return curve[lo].clip + t*(curve[hi].clip-curve[lo].clip);
 }
 
+void interpolationTests() {
+	// All banks must evaluate the original degree-five interpolation.
+	Control c;
+	c.pending = 1;
+	auto check = [&](double t, const Weights& w) {
+		for (int tap = 0; tap < 6; ++tap) {
+			double expected = 1.;
+			for (int i = 0; i < 6; ++i) {
+				c.x[i] = i == tap;
+				if (i != tap)
+					expected *= (t + 2. - i)/(tap - i);
+			}
+			assert(std::abs(c.at(w) - expected) < 1e-13);
+		}
+	};
+	for (int n = 1; n <= maxSteps; ++n)
+		for (int j = 0; j < n; ++j)
+			check(double(j)/n, phases.integer[n*(n-1)/2 + j]);
+	for (int j = 0; j < 80; ++j)
+		check(.5 + j/80., phases.fixed88[j]);
+	for (int j = 0; j < 3; ++j)
+		check(.5 + j/3., phases.fixed96[j]);
+}
+
 int main() {
+	interpolationTests();
 	double expError = 0., gainError = 0., warpError = 0., limitError = 0.;
 	for (int i = 0; i <= 400000; ++i) {
 		double t = i/400000.;
@@ -47,7 +72,7 @@ int main() {
 		}
 	}
 	for (double k : {0., 1e-8, .003, .01, .1, .2, .45, 1., 2., 2.1}) {
-		for (double cap : {0., .01, .15, .46}) {
+		for (double cap : {0., .01, .024999, .025, .15, .46}) {
 			for (int i = 0; i <= 65536; ++i) {
 				double x = i/4096.;
 				limitError = std::max(limitError, std::abs(limiter(x, k, cap)-reference(x, k, cap)));

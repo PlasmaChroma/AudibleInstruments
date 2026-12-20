@@ -45,6 +45,11 @@ struct Blades : Module {
 	};
 
 	blades::Engine voices[PORT_MAX_CHANNELS];
+	// Voices born together can share controls until a CV cable splits them.
+	int leader[PORT_MAX_CHANNELS] = {};
+	bool shareTuning = true;
+	int commonFrames = 0;
+	blades::ControlStep steps[blades::maxSteps];
 	int active = 0;
 	using Quality = blades::Quality;
 	std::atomic<Quality> quality{Quality::High};
@@ -109,6 +114,45 @@ struct Blades : Module {
 		return std::isfinite(v) ? std::max(-12.f, std::min(12.f, v)) : 0.f;
 	}
 
+	void groupVoices(int channels, int mixChannels, int tuningChannels, float sampleRate) {
+		if (active <= 1)
+			shareTuning = true;
+		if (mixChannels > 1 || (shareTuning && tuningChannels > 1)) {
+			for (int c = 1; c < std::min(active, channels); ++c) {
+				if (leader[c] != c) {
+					if (shareTuning)
+						voices[c].detachTuning(voices[leader[c]]);
+					if (mixChannels > 1) {
+						voices[c].detachMix(voices[leader[c]]);
+						leader[c] = c;
+					}
+				}
+			}
+			shareTuning = tuningChannels == 1;
+		}
+		for (int c = active; c < channels; ++c) {
+			voices[c].init(sampleRate, running);
+			leader[c] = mixChannels == 1 ? active : c;
+		}
+
+		// Allow groups to reunite after a cable change. Never merge two
+		// different fractional clocks or replace a lagging control state.
+		if (channels != active || mixChannels > 1 || tuningChannels > 1)
+			commonFrames = 0;
+		else if (channels > 1 && (!shareTuning || leader[channels-1] != 0) && ++commonFrames >= 64) {
+			commonFrames = 0;
+			for (int c = 1; c < channels; ++c) {
+				if (leader[c] == c && !voices[c].sameMix(voices[0]))
+					return;
+				if ((!shareTuning || leader[c] == c) && !voices[c].sameTuning(voices[0]))
+					return;
+			}
+			for (int c = 1; c < channels; ++c)
+				leader[c] = 0;
+			shareTuning = true;
+		}
+	}
+
 	void process(const ProcessArgs& args) override {
 		// Fade through silence when the circuit clock changes. Avoid
 		// running two complete engines during a polyphonic transition.
@@ -128,11 +172,14 @@ struct Blades : Module {
 		else if (fade < 1.f)
 			fade = std::min(1.f, fade + 500.f * args.sampleTime);
 
-		int channels = 1;
-		for (auto& port : inputs)
-			channels = std::max(channels, port.getChannels());
-		for (int c = active; c < channels; ++c)
-			voices[c].init(args.sampleRate, running);
+		int tuningChannels = 1, mixChannels = 1;
+		for (int i = VOCT_INPUT; i < DRIVE_INPUT; ++i)
+			tuningChannels = std::max(tuningChannels, inputs[i].getChannels());
+		for (int i = DRIVE_INPUT; i < INPUTS_LEN; ++i)
+			mixChannels = std::max(mixChannels, inputs[i].getChannels());
+		int cvChannels = std::max(tuningChannels, mixChannels);
+		int channels = std::max(cvChannels, std::max(inputs[IN_INPUT].getChannels(), inputs[IN_INPUT+1].getChannels()));
+		groupVoices(channels, mixChannels, tuningChannels, args.sampleRate);
 		active = channels;
 		for (auto& port : outputs)
 			port.setChannels(channels);
@@ -141,10 +188,9 @@ struct Blades : Module {
 		frame.patched = inputs[IN_INPUT + 1].isConnected();
 		frame.shift = params[SHIFT_PARAM].getValue() > .5f;
 		double levels[2] = {};
-		for (int c = 0; c < channels; ++c) {
+		auto readControls = [&](int c) {
 			for (int i = 0; i < 2; ++i) {
 				auto& ch = frame.ch[i];
-				ch.audio = portVoltage(inputs[IN_INPUT + i].getPolyVoltage(c));
 				ch.pitch = params[FREQ_PARAM + i].getValue() + portVoltage(inputs[VOCT_INPUT + i].getPolyVoltage(c))
 					+ blades::fmAmount(params[FM_AMOUNT_PARAM + i].getValue()) * portVoltage(inputs[FM_INPUT + i].getPolyVoltage(c));
 				ch.drive = params[DRIVE_PARAM + i].getValue();
@@ -157,7 +203,18 @@ struct Blades : Module {
 			}
 			frame.routing = params[ROUTING_PARAM].getValue();
 			frame.routingCV = params[ROUTING_AMOUNT_PARAM].getValue() * portVoltage(inputs[ROUTING_INPUT].getPolyVoltage(c));
-			auto out = voices[c].process(frame);
+		};
+		if (cvChannels == 1)
+			readControls(0);
+		for (int c = 0; c < channels; ++c) {
+			if (cvChannels > 1)
+				readControls(c);
+			for (int i = 0; i < 2; ++i)
+				frame.ch[i].audio = portVoltage(inputs[IN_INPUT + i].getPolyVoltage(c));
+			bool share = c+1 < channels && leader[c+1] == c;
+			auto out = leader[c] == c ? voices[c].process(frame, share ? steps : nullptr)
+				: shareTuning ? voices[c].process<blades::ControlSource::Shared>(frame, steps)
+				: voices[c].process<blades::ControlSource::SharedMix>(frame, steps);
 			for (int i = 0; i < 2; ++i) {
 				outputs[OUT_OUTPUT + i].setVoltage(portVoltage(fade * out.out[i]), c);
 				levels[i] = std::max(levels[i], out.level[i]);
