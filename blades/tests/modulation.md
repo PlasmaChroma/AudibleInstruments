@@ -27,7 +27,7 @@ The bench runs 29 patches at 44.1, 48, 88.2, 96 and 192 kHz. CV amplitudes are 0
 | --- | ---: | ---: | ---: |
 | Routing | 2.676 dB | 0.077 dB | 0.320 dB |
 | Mode | 0.482 dB | 0.188 dB | 0.878 dB |
-| Drive | 0.392 dB | 0.076 dB | 0.421 dB |
+| Drive | 0.392 dB | 0.075 dB | 0.425 dB |
 | Pitch | 0.241 dB | 0.089 dB | 0.507 dB |
 | Resonance | 0.176 dB | 0.091 dB | 0.574 dB |
 

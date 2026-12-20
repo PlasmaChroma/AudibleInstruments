@@ -30,7 +30,7 @@ The error column gives DSP relative to reference, signed in the listed unit. Gai
 
 The original implementation at `bda6eca` and its validation checkpoint at `9ab304e` supplied the starting measurements. Retrieve the original table with `git show 9ab304e:blades/reference/validation.csv`. The new sweep covers more frequencies and rates. Compare matching cases across revisions.
 
-- **Wavefolding** — First-order antiderivative antialiasing integrates the existing linear segments exactly, including sign changes and the flat ends. Near repeated samples use the midpoint to avoid cancellation. This adds half an internal sample of delay in the linear regime. The smoother matches the low-frequency magnitude curvature of the 3.54 and 3.60 µs poles after accounting for the averaging step.
+- **Wavefolding** — [Triangular averaging](fold-alias.md) integrates the drive over two intervals. The linear response adds one internal sample of delay. The smoother accounts for the triangular kernel when matching the 3.54 and 3.60 µs poles.
 - **Control loading** — R127 drives two 100 kΩ loads and R14 drives one. The routing pot sees R29 and the R28 offset. Apply CV separately from pot loading. Noon can leave some LP in the morph output and some channel 1 output in the second input. The mixer and resonance tests now use the same C++ helpers as Rack. The tuning control still uses the published 8 Hz to 18 kHz span.
 - **Filter charge** — For BP voltage b the stored state includes a term proportional to 2πf × 30 kΩ × 100 pF × b/(1 + 0.14 |b|). Two nominal 200 pF junctions give 100 pF at zero bias. The 0.14 per volt rolloff and 0.68 large-signal prewarp factor approximate the simulated amplitude dependence. Both are modeling choices. The state adjusts when f changes to preserve voltage. BP measurements use the solved voltage directly. The LP tap corrects the extra trapezoidal integrator with a second difference scaled by −1/12 outside the feedback loop.
 - **Output** — The implicit limiter includes R153 and 68 pF from C86 and the four series junctions at zero bias. This is a fixed-capacitance approximation. The drive table still supplies the static diode current.
@@ -41,7 +41,7 @@ The strict run passed all 698 checks with limits. Another 188 rows are diagnosti
 
 | Test | Worst measured discrepancy |
 | --- | --- |
-| 535 patch gains over five host rates | 0.2278 dB at 6 kHz in series HP at 96 kHz |
+| 535 patch gains over five host rates | 0.2271 dB at 6 kHz in series HP at 96 kHz |
 | 40 BP oscillator pitches | 2.83 cents against the simulated oscillator |
 | 40 BP peak-to-peak amplitudes | 1.65% |
 | Natural frequency and resonant peak | 0.128% and 0.263 dB |
@@ -50,8 +50,8 @@ The strict run passed all 698 checks with limits. Another 188 rows are diagnosti
 | Fold turning points | 0.196% |
 | LP sine AC RMS | 0.041 dB |
 
-- The worst full-fold nonharmonic ratio fell from −22.88 to −51.96 dB. The 384 and 768 kHz runs still differ by about 14 dB. A converged spectral reference and more signal levels are needed to isolate aliasing.
-- The maximum 1 kHz phase and delay differences are 26.6° and 74.4 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.59 dB. The largest THD difference is 31.85 dB at 0.1 V in single mode where the reference is below −120 dB.
+- The worst full-fold nonharmonic ratio fell from −51.96 to −72.31 dB with triangular averaging. The 384 and 768 kHz runs differ by 20.58 dB. The [extended spectral check](response-audit.md#spectral-reference) tests three levels and bounds the in-band reference residual at 3.072 and 6.144 MHz.
+- The maximum 1 kHz phase and delay differences are 28.3° and 79.1 µs including resampling. THD remains sensitive to amplitude. At 1 V peak in parallel the circuit gives −63.94 dB and DSP gives −79.61 dB. The largest THD difference is 31.85 dB at 0.1 V in single mode where the reference is below −120 dB.
 - Pitch comparisons use matched control voltages. At nominal 440 and 880 Hz, the reference oscillates at 438.42 and 874.36 Hz and DSP at 438.50 and 874.58 Hz. The trimmed voltage ratio by itself does not guarantee concert tuning. The assumed loaded frequency pot gives 590 Hz at noon versus 379 Hz from the published range. The largest knob mapping difference is 37.1%.
 - See the [modulation report](modulation.md) for SHIFT and FM conditioning, component sensitivity and finite-depth control comparisons. No listening or physical hardware comparison is included.
 

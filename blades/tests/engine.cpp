@@ -67,13 +67,18 @@ void averageTests() {
 	for (double fold : {0., .1, 1.}) {
 		Drive d;
 		d.set(1., fold, 5./2.2);
-		double x = 0.;
+		double x = 0., carry = 0.;
 		for (double y : {.05, -.32, .32, 5., 5., 5.00000001, 20., -18., 0.}) {
-			double sum = 0.;
+			double left = 0., right = 0.;
 			const int steps = 65536;
-			for (int i = 0; i < steps; ++i)
-				sum += d.process(x + (y-x)*(i+.5)/steps);
-			assert(std::abs(d.average(y) - sum/steps) < 1e-5);
+			for (int i = 0; i < steps; ++i) {
+				double t = (i+.5)/steps;
+				double sample = d.process(x + (y-x)*t);
+				left += (1.-t)*sample;
+				right += t*sample;
+			}
+			assert(std::abs(d.average(y) - (carry + left/steps)) < 1e-5);
+			carry = right/steps;
 			x = y;
 		}
 	}

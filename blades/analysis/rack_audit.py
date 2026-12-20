@@ -250,28 +250,37 @@ def depth_sweep():
 
 
 
-def holdout(path):
+def holdout_params():
     # Chosen after fixing the routing coefficients. Test independent, unequal
     # controls across both sides of the raw-to-series transition.
     rng = np.random.default_rng(8132)
+    for _ in range(24):
+        yield [*rng.uniform(.4, .86, 2), *rng.uniform(.2, .72, 2),
+               *rng.uniform(.27, .62, 2), *rng.random(4), *rng.uniform(-.6, .6, 4),
+               rng.uniform(.45, 1.), rng.uniform(-.45, .45), 0]
+
+
+def impulse(params, name, rate, quality, source=0, tenths=3, peak=1e-5):
+    # Patch 20 still rings at 100 ms. Keep the same 100 Hz grid.
+    frame = ports(name, rate*tenths//10)
+    frame[0,source] = peak
+    y = render(params, frame, rate, quality)
+    return np.fft.rfft(y,axis=0).T[:,10*tenths:1001*tenths:10*tenths]/peak
+
+
+def holdout(path):
     errors = {q: [] for q in QUALITIES}
     with (AUDIT/'holdout.csv').open('w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
         writer.writerow(['patch', 'rate', 'quality', 'output', 'hz', 'reference', 'rack', 'error_db'])
-        for index in range(24):
-            params = [*rng.uniform(.4, .86, 2), *rng.uniform(.2, .72, 2),
-                      *rng.uniform(.27, .62, 2), *rng.random(4), *rng.uniform(-.6, .6, 4),
-                      rng.uniform(.45, 1.), rng.uniform(-.45, .45), 0]
+        for index, params in enumerate(holdout_params()):
             deck = circuit(path, 'cascade', voltages('cascade'), ['dc 0 ac 1', 'dc 0 ac 0'],
                            True, params=params)
             ac = spice(path, deck, 'ac lin 100 100 10000\nwrdata measure.dat v(b) v(main)')
             ref = ac[1::2]+1j*ac[2::2]
             for rate in (48000, 96000):
-                frame = ports('cascade', rate//10)
-                frame[0, 0] = .00001
                 for quality in QUALITIES:
-                    y = render(params, frame, rate, quality)
-                    spec = np.fft.rfft(y, axis=0).T[1:, 10:1001:10]/frame[0, 0]
+                    spec = impulse(params, 'cascade', rate, quality)[1:]
                     for i, output in enumerate(('out2', 'main')):
                         for j, hz in enumerate(ac[0]):
                             if abs(ref[i, j]) <= .01:

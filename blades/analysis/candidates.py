@@ -32,11 +32,12 @@ def variant(path, name):
 #include "trial.inc"
 };
 struct CurveData {''')
-        for token in ('a.clip + b.clip', 'a.fold + b.fold'):
-            field = token.split('.')[1].split()[0]
-            engine = engine.replace(token, f'trial[i-1].{field} + trial[i].{field}')
-        start, end = engine.index('struct Drive {'), engine.index('struct Morph {')
-        engine = engine[:start]+engine[start:end].replace('curve[', 'trial[')+engine[end:]
+        # The packed segment coefficients feed both primitives and the
+        # direct drive lookup. Preserve the original limiter junction table.
+        engine = engine.replace('const auto& a = curve[i-1];\n\t\t\tconst auto& b = curve[i];',
+                                'const auto& a = trial[i-1];\n\t\t\tconst auto& b = trial[i];')
+        engine = engine.replace('junction[i] = charge(b.clip);', 'junction[i] = charge(curve[i].clip);')
+        assert 'const auto& b = trial[i];' in engine
     if name == 'phase':
         # Test the change in damping slope derived from IC16 transistor
         # onset at 100 and 18000 Hz, keeping the LF calibration fixed.

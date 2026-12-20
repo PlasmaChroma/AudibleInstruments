@@ -8,7 +8,7 @@ import numpy as np
 from validate import RATES, ROOT, WORK, db, render, signal
 
 
-def compile_probe(path, baseline, current_curve=False):
+def compile_probe(path, baseline, current_curve=False, prototype=False):
     path.mkdir()
     probe = ROOT/'tests/probe.cpp'
     if baseline:
@@ -16,6 +16,13 @@ def compile_probe(path, baseline, current_curve=False):
             out = path/'src'/name
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(subprocess.check_output(['git', 'show', baseline+':src/'+name], cwd=ROOT))
+        if baseline == '9e82e3b':
+            include = 'src/Blades/resampling.hpp'
+            (path/include).write_bytes(subprocess.check_output(['git','show',baseline+':'+include],cwd=ROOT))
+        if prototype:
+            from fold_alias import triangle, lead
+            header = path/'src/Blades/engine.hpp'
+            header.write_text(lead(triangle(header.read_text())))
         if current_curve:
             # Compare algorithms with identical wavefolder calibration.
             curve = 'src/Blades/drive_table.inc'
@@ -27,7 +34,7 @@ def compile_probe(path, baseline, current_curve=False):
                     probe, '-o', path/'probe'], check=True)
 
 
-def compare(original, before, adaptive, calibrated, after, rate):
+def compare(original, before, adaptive, calibrated, after, prototype, production, rate):
     t = np.arange(rate)/rate
 
     def sine(hz):
@@ -52,16 +59,17 @@ def compare(original, before, adaptive, calibrated, after, rate):
         if peak > volts or relative > rms_db:
             raise ValueError(f'{label} exceeded {volts} V peak or {rms_db} dB relative RMS')
 
+    check('triangular modulation', render(prototype, f, rate), render(production, f, rate), .001, -90)
     fixed = render(before, f, rate)
     check('fast math', render(original, f, rate), fixed, 1e-7, -130)
     # Keep the all-output optimization comparisons on the original mixer.
     # The new normal and MAIN poles deliberately change phase. Check the
-    # unchanged taps of the current engine against the same voltage limits.
+    # unchanged taps of the interval engine against the same voltage limits.
     reference = render(adaptive, f, rate)
     check('modulation', fixed, reference, .03, -72)
-    check('current OUT 1', render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
+    check('interval OUT 1', render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
     f[:, 13] = 1
-    check('current patched outputs', render(calibrated, f, rate)[:2],
+    check('interval patched outputs', render(calibrated, f, rate)[:2],
           render(after, f, rate)[:2], 1e-7, -130)
 
     f = signal(rate)
@@ -80,7 +88,8 @@ def compare(original, before, adaptive, calibrated, after, rate):
             f[:, i+3:i+6] = .5
         reference = render(adaptive, f, rate)
         check(label, render(before, f, rate), reference, volts, rms_db)
-        check('current OUT 1 '+label, render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
+        check('triangular '+label, render(prototype, f, rate), render(production, f, rate), .001, -90)
+        check('interval OUT 1 '+label, render(calibrated, f, rate)[0], render(after, f, rate)[0], 1e-7, -130)
 
 
 if __name__ == '__main__':
@@ -94,6 +103,9 @@ if __name__ == '__main__':
         compile_probe(adaptive, '681bf0d')
         calibrated = Path(folder)/'calibrated'
         compile_probe(calibrated, '681bf0d', current_curve=True)
-        compile_probe(after, None)
+        compile_probe(after, '9e82e3b')
+        prototype, production = Path(folder)/'prototype', Path(folder)/'production'
+        compile_probe(prototype, '9e82e3b', prototype=True)
+        compile_probe(production, None)
         for rate in RATES:
-            compare(original, before, adaptive, calibrated, after, rate)
+            compare(original, before, adaptive, calibrated, after, prototype, production, rate)

@@ -1,5 +1,7 @@
 # Blades circuit and Rack consistency check
 
+See [production results](fold-alias.md#production-results) for the current triangular drive. The following comparisons use the previous interval average.
+
 ## Board refinement
 
 With the [1N4148WT fit](../spice/README.md#folder-diodes), the model's
@@ -13,9 +15,11 @@ in High and 8075 Hz in SPICE.
 
 | Quality | Matched points within 0.25 dB out of 8000 | Worst absolute error | Additional points within 0.25 dB out of 9600 |
 |---|---:|---:|---:|
-| High | 8000 | 0.242 dB | 9357 |
-| Balanced | 7546 | 0.695 dB | 8902 |
-| Economy | 5645 | 5.258 dB | 5901 |
+| High | 8000 | 0.242 dB | 9527 |
+| Balanced | 7546 | 0.695 dB | 9007 |
+| Economy | 5645 | 5.258 dB | 5923 |
+
+The additional sweep now captures 300 ms. The [gain error analysis](response-audit.md) explains why 170 High misses disappeared after extending the window. The worst absolute error column covers the original 8,000 points.
 
 The largest High RMS error on the six transient patches was 0.117 dB.
 The optimization comparison keeps the original revision checks and

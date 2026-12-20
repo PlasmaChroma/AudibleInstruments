@@ -75,16 +75,29 @@ inline double charge(double b) {
 // Exact antiderivatives of the piecewise linear drive curves.
 // Initialized once when the plugin loads, shared by every voice.
 struct CurveData {
-	double clip[last+1] = {}, fold[last+1] = {};
+	// Keep the slope and both primitives together for one segment lookup.
+	struct Pair {
+		double clip, fold;
+	};
+	struct Segment {
+		Pair start, halfSlope, first, second;
+	};
+	Segment segments[last+1] = {};
 	double junction[last+1] = {};
 	CurveData() {
 		for (int i = 1; i <= last; ++i) {
 			const auto& a = curve[i-1];
 			const auto& b = curve[i];
 			junction[i] = charge(b.clip);
-			double half = .5 * (b.input - a.input);
-			clip[i] = clip[i-1] + half * (a.clip + b.clip);
-			fold[i] = fold[i-1] + half * (a.fold + b.fold);
+			double h = b.input - a.input;
+			auto& left = segments[i-1];
+			auto& right = segments[i];
+			left.halfSlope = {(.5/h)*(b.clip-a.clip), (.5/h)*(b.fold-a.fold)};
+			right.start = {b.clip, b.fold};
+			right.first = {left.first.clip + .5*h*(a.clip+b.clip),
+				left.first.fold + .5*h*(a.fold+b.fold)};
+			right.second = {left.second.clip + h*(left.first.clip + h*(2.*a.clip+b.clip)/6.),
+				left.second.fold + h*(left.first.fold + h*(2.*a.fold+b.fold)/6.)};
 		}
 		// The tail grid starts at 8 V. Its smallest step is over 1/16 V.
 		int tailIndex = 1024;
@@ -129,7 +142,11 @@ static const CurveData areas;
 
 struct Drive {
 	double clipWeight = 0., foldWeight = 0., gain = 0.;
-	double previous = 0., area = 0., lastFold = -1.;
+	struct Endpoint {
+		double value, first, second;
+	};
+	Endpoint prior = {};
+	double previous = 0., carry = 0., lastFold = -1.;
 
 	void set(double drive, double fold, double cv) {
 		// Loaded R17 wiper and IC4A servo. R27, R41 and the 5k control
@@ -151,46 +168,61 @@ struct Drive {
 		double lower = 10. * fold;
 		clipWeight = 200. * upper / (30. * 62. + (30. + 62.) * upper);
 		foldWeight = 200. * lower / (5.1 * 5.1 + 10.2 * lower);
-		// Reweight both endpoints of the integral when the fold changes.
-		area = shape(previous, true);
+		// Reweight the start of the new interval. The completed interval
+		// in carry keeps the fold setting that produced it.
+		prior = endpoint(previous);
 	}
 
-	double shape(double x, bool integral) const {
-		double mag = std::min(128., std::abs(x));
+	Endpoint endpoint(double x) const {
+		double mag = std::abs(x);
 		int i;
 		if (mag < 8.)
 			i = int(mag*128.);
+		else if (mag >= 128.)
+			i = last; // Constant extension, zero slope.
 		else {
-			i = areas.tail[std::min(120*16-1, int((mag-8.)*16.))];
-			if (i+1 < last && curve[i+1].input <= mag)
+			i = areas.tail[int((mag-8.)*16.)];
+			if (curve[i+1].input <= mag)
 				++i;
 		}
-		const auto& a = curve[i];
-		const auto& b = curve[i + 1];
-		double dx = mag - a.input;
-		// The first 1024 intervals are exactly 1/128 V wide.
-		double t = i < 1024 ? dx * 128. : dx / (b.input - a.input);
-		double start = clipWeight * a.clip + foldWeight * a.fold;
-		double end = clipWeight * b.clip + foldWeight * b.fold;
-		double y = start + t * (end - start);
-		if (integral)
-			return clipWeight * areas.clip[i] + foldWeight * areas.fold[i]
-				+ .5 * dx * (start + y) + (std::abs(x) - mag) * y;
-		return x < 0. ? -y : y;
+		const auto& s = areas.segments[i];
+		auto mix = [&](const CurveData::Pair& p) {
+			return clipWeight*p.clip + foldWeight*p.fold;
+		};
+		double dx = mag - curve[i].input;
+		double y = mix(s.start), rise = dx*mix(s.halfSlope);
+		double base = mix(s.first);
+		double first = base + dx*(y + rise);
+		double second = mix(s.second) + dx*(base + dx*(.5*y + rise/3.));
+		// The transfer and second primitive are odd. The first is even.
+		return x < 0. ? Endpoint{-y-2.*rise, first, -second} : Endpoint{y+2.*rise, first, second};
 	}
 
 	double process(double input) const {
-		return shape(input * gain, false);
+		return endpoint(input * gain).value;
 	}
 
 	double average(double input) {
-		double x = input * gain, old = previous;
+		double x = input * gain, d = x - previous;
+		Endpoint next = endpoint(x);
+		double left, right;
+		// Integrate the transfer against (1-t) and t along this interval.
+		// For tiny steps interpolate the endpoints to avoid cancellation.
+		if (std::abs(d) < 5e-5*(1. + std::abs(previous))) {
+			left = (2.*prior.value + next.value)/6.;
+			right = (prior.value + 2.*next.value)/6.;
+		}
+		else {
+			double inv = 1./d;
+			double mid = (next.second - prior.second)*inv;
+			left = (mid - prior.first)*inv;
+			right = (next.first - mid)*inv;
+		}
+		double result = carry + left;
+		carry = right;
 		previous = x;
-		double prior = area;
-		area = shape(x, true);
-		if (std::abs(x - old) < 1e-5)
-			return shape(.5 * (x + old), false);
-		return (area - prior) / (x - old);
+		prior = next;
+		return result;
 	}
 };
 
@@ -530,6 +562,7 @@ struct Engine {
 	Control routing;
 	Pole topology;
 	double driveLead = 0.;
+	double advance = 0., curvature = 0.;
 	double tapAllpass = 0., tapState = 0., previousTap = 0., inverterLag = 0.;
 	double mixerAlpha = 0., normalState = 0., mainState = 0.;
 	Servo raw, main;
@@ -561,22 +594,25 @@ struct Engine {
 		routeAlpha = 1. / (1. + 2.*rate*100e3*220e-12);
 		servoStep = 3.488765 * 25e-6 / (rate * 220e-12);
 		// Match the low-frequency magnitude curvature of R24 with C12
-		// and D4/D5, followed by R5 with C6. The interval average
-		// already contributes 1/4 sample squared in the linear region.
+		// and D4/D5, followed by R5 with C6. The triangular average
+		// linearizes to [1,4,1]/6 with variance 1/3 sample squared.
 		double clipRC = 30e3 * (18e-12 + 100e-12);
 		double mixRC = 200e3 * 18e-12;
 		double variance = rate * rate * (clipRC*clipRC + mixRC*mixRC);
-		driveAlpha = std::min(1., 1. / (.5 + std::sqrt(variance)));
-		// Below ~99 kHz the average alone rolls off faster than both RCs.
+		driveAlpha = 1. / (.5 + std::sqrt(std::max(.25, variance - 1./12.)));
+		// Below ~114 kHz the average alone rolls off faster than both RCs.
 		// A two-tap lead restores k*(1+k) of the excess variance.
-		driveLead = std::sqrt(.25 + std::max(0., .25 - variance)) - .5;
+		driveLead = std::sqrt(.25 + std::max(0., 1./3. - variance)) - .5;
 
 		// Relative phase matters where the raw and filtered signals cancel.
-		// The first path leads the nominal circuit by about 2.85 us at
-		// high rates. Subtract the drive delay already realized above
+		// Subtract the drive delay already realized above
 		// from the 7.90 us effective delay inferred from the AC sweep.
-		double driveDelay = 1. / driveAlpha - .5 - driveLead;
+		double driveDelay = 1. / driveAlpha - driveLead;
 		double samples = std::max(0., rate * 7.90e-6 - driveDelay);
+		advance = std::max(0., driveDelay - rate * 7.90e-6);
+		// At native 44.1/48 kHz the shortfall approaches half a sample.
+		// Include the second difference of the quadratic extrapolant.
+		curvature = rate < 64000. ? .5*advance*(1. + advance) : 0.;
 		tapAllpass = (1. - samples) / (1. + samples);
 		// IC9A has a noise gain of two. C33 and C32 each shunt 62k.
 		inverterLag = rate * 2. / (2. * 3.141592653589793 * 16e6);
@@ -609,9 +645,18 @@ struct Engine {
 		// A first-order allpass delays only the tap feeding filter 2.
 		// IC9A inverts the tap before IC4B subtracts its undelayed
 		// fraction. The small differential term survives at series = 0.
-		double tap = tapState + tapAllpass * a;
-		tapState = a - tapAllpass * tap;
-		double feed = x + series * (tap - x) + (1. - series)*inverterLag*(previousTap - tap);
+		double tap = a, correction = 0.;
+		if (advance > 0.) {
+			// Reuse the idle allpass state for the preceding difference.
+			double diff = a - previousTap;
+			correction = advance*diff + curvature*(diff - tapState);
+			tapState = diff;
+		}
+		else {
+			tap = tapState + tapAllpass * a;
+			tapState = a - tapAllpass * tap;
+		}
+		double feed = x + series * (tap + correction - x) + (1. - series)*inverterLag*(previousTap - tap);
 		previousTap = tap;
 		return mixer(feed, normalState) * (30. / 31.); // R194 into R34
 	}

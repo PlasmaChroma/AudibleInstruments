@@ -71,7 +71,12 @@ int main() {
 		auto y = [&](int n) { return drive.clipWeight*curve[n].clip + drive.foldWeight*curve[n].fold; };
 		double expected = (1.-t)*y(j-1) + t*y(j);
 		assert(std::abs(drive.process(x) - (x < 0. ? -expected : expected)) < 1e-12);
-		assert(std::abs(drive.average(x) - (drive.shape(x, true)-drive.shape(old, true))/(x-old)) < 1e-10);
+		// The two halves sum to the exact unweighted interval integral,
+		// including when R80 changes between successive calls.
+		double carry = drive.carry;
+		double left = drive.average(x) - carry;
+		double mean = (drive.endpoint(x).first - drive.endpoint(old).first)/(x-old);
+		assert(std::abs(left + drive.carry - mean) < 1e-9);
 		old = x;
 	}
 	std::cout << "Maximum errors (exp2 relative, gain absolute, warp relative, limiter volts) "
