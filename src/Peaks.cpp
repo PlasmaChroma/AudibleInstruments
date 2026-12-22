@@ -95,7 +95,10 @@ struct Peaks : Module {
 	int32_t adc_threshold_[kNumAdcChannels] = {0, 0, 0, 0};
 	long long press_time_[2] = {0, 0};
 
-	peaks::Processors processors[2] = {};
+	// Value-initialize this derived type to zero the firmware state before
+	// the user-provided peaks::Processors constructor runs.
+	struct ChannelProcessors : peaks::Processors {};
+	ChannelProcessors processors[2];
 
 	int16_t output[kBlockSize] = {};
 	int16_t brightness[kNumChannels] = {0, 0};
@@ -192,7 +195,7 @@ struct Peaks : Module {
 		}
 	};
 
-	Peaks() {
+	Peaks() : processors() {
 
 		config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
@@ -214,8 +217,6 @@ struct Peaks : Module {
 		settings_.snap_mode = false;
 		std::fill(&settings_.pot_value[0], &settings_.pot_value[8], 0);
 
-		memset(&processors[0], 0, sizeof(processors[0]));
-		memset(&processors[1], 0, sizeof(processors[1]));		
 		processors[0].Init(0);
 		processors[1].Init(1);
 

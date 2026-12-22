@@ -52,8 +52,12 @@ public:
 
     void Process(int32_t sample, uint32_t timestep_us)
     {
+        const auto interval = [timestep_us](uint32_t ticks) {
+            return static_cast<int32_t>(ticks * kHardwareTimestep_us / timestep_us);
+        };
+
         if ((sample >> 1) * previous_sample_ < 0 ||
-            zero_crossing_interval_ >= (4096L * kHardwareTimestep_us) / timestep_us)
+            zero_crossing_interval_ >= interval(4096))
         {
             int32_t error = zero_crossing_interval_ - average_zero_crossing_interval_;
             average_zero_crossing_interval_ += error >> 3;
@@ -64,11 +68,11 @@ public:
             ++zero_crossing_interval_;
         }
 
-        if (cv_ && average_zero_crossing_interval_ < (200L * kHardwareTimestep_us) / timestep_us)
+        if (cv_ && average_zero_crossing_interval_ < interval(200))
         {
             cv_ = false;
         }
-        else if (!cv_ && average_zero_crossing_interval_ > (400L * kHardwareTimestep_us) / timestep_us)
+        else if (!cv_ && average_zero_crossing_interval_ > interval(400))
         {
             cv_ = true;
         }

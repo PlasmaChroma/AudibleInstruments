@@ -966,7 +966,7 @@ struct Marbles : Module {
 			float voltage = (u - 0.5f) * 10.f;
 			bool clockPatched = inputs[X_CLOCK_INPUT].isConnected();
 			for (int i = 0; i < BLOCK_SIZE; i++) {
-				stmlib::GateFlags gate = clockPatched ? xy_clocks[i] : stmlib::GATE_FLAG_LOW;
+				stmlib::GateFlags gate = clockPatched ? xy_clocks[i] : stmlib::GateFlags(stmlib::GATE_FLAG_LOW);
 				if (gate & stmlib::GATE_FLAG_RISING)
 					scaleRecorder.NewNote(voltage);
 				if (gate & stmlib::GATE_FLAG_HIGH)

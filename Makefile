@@ -115,6 +115,11 @@ DISTRIBUTABLES += $(wildcard LICENSE*) res
 RACK_DIR ?= ../Rack-SDK
 include $(RACK_DIR)/plugin.mk
 
+# Rack's -Wno-vla-extension is specific to Clang.
+ifneq (,$(filter g++ g++.exe %-g++ %-g++.exe,$(notdir $(CXX))))
+FLAGS := $(filter-out -Wno-vla-extension,$(FLAGS))
+endif
+
 # Load Beads through the desktop adapter in every translation unit.
 BEADS_OBJECTS := build/src/Beads.cpp.o $(patsubst %,build/%.o,$(wildcard eurorack/beads/dsp/*.cc))
 $(BEADS_OBJECTS): CXXFLAGS += -include src/Beads/desktop.h
